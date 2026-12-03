@@ -7,12 +7,23 @@ import com.qualcomm.robotcore.hardware.configuration.typecontainers.MotorConfigu
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.teamcode.util.Constants;
 
 public class Turret {
     private final double maxTurretRot = 350;
 
     private Servo rotationServo;
     private DcMotorEx shooterMotor;
+    private final double xT = 0;
+    private final double yT = 0;
+    private final double zT = 0;
+    private final double z0 = 0;
+    private final double THETA = 60;
+    private final double SHOOTING_WHEEL_DIAMETER = 96;
+    private final double SHOOTING_WHEEL_RADIUS = SHOOTING_WHEEL_DIAMETER / 2;
+    private final double MOTOR_MAX_RPM = 1620;
+    private final double TRANSFER_COEFFICIENT = 1;
+    private final double GEAR_RATIO = 14.0 / 8.0;
 
     public Turret(HardwareMap hardwareMap, String rotationName, String shooterName) {
         rotationServo = hardwareMap.get(Servo.class, rotationName);
@@ -39,6 +50,21 @@ public class Turret {
         t.addData("pwm", pwm);
 
         return true;
+    }
+
+    public double getMMPerSecond(double x, double y) {
+        double v = Math.sqrt((Constants.GRAVITY * (Math.pow(xT - x, 2) + Math.pow(yT - y, 2))) / (2 * Math.pow(Math.cos(THETA), 2) * (Math.tan(THETA) * Math.sqrt(Math.pow(xT - x, 2) + Math.pow(yT - y, 2)) - (zT - z0))));
+
+        return v * 1000.0;
+    }
+
+    // mmps: target mm per second of the ball at exit
+    public double getPowerForSpeed(double vBall) {
+        double vWheel = 2 * (vBall / TRANSFER_COEFFICIENT);
+        double targetRPM = (vWheel * 60) / (2 * Math.PI * SHOOTING_WHEEL_RADIUS);
+        double power = targetRPM / (MOTOR_MAX_RPM / 10_000);
+
+        return power;
     }
 
     public boolean setShooterPower(double power) {
