@@ -19,9 +19,9 @@ public class TurretShootTestOp extends OpMode {
         robot.update();
 
         double ballMMPS = robot.pollenTurret.getMMPerSecond(robot.getX(), robot.getY());
-        double speed = robot.pollenTurret.getPowerForSpeed(ballMMPS);
-
-        robot.pollenTurret.setShooterPower(speed);
+        double speed = robot.pollenTurret.getMotorRPMForSpeed(ballMMPS);
+        double power = robot.pollenTurret.getPowerForSpeed(speed);
+        robot.pollenTurret.setShooterPower(power);
 
         robot.updateDashboard();
     }
