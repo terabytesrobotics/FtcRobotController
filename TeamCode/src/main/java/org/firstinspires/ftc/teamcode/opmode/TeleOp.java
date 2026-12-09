@@ -10,12 +10,13 @@ import org.firstinspires.ftc.teamcode.subsystem.TestSubsystem;
 public class TeleOp extends OpMode {
     Robot robot;
     final double DEADBAND = 0.05;
-    TestSubsystem subsys;
+    double rotation = 0;
+//    TestSubsystem subsys;
 
     @Override
     public void init() {
         robot = new Robot(hardwareMap, telemetry);
-        subsys = new TestSubsystem(hardwareMap);
+//        subsys = new TestSubsystem(hardwareMap);
     }
 
     @Override
@@ -41,7 +42,7 @@ public class TeleOp extends OpMode {
 
         robot.drive.setDrivePowers(fl, fr, bl, br);
 
-        double power = applyDeadband(gamepad1.right_trigger - gamepad1.left_trigger);
+        double power = applyDeadband(gamepad1.right_trigger);
 
         robot.collector.setCenterPower(power);
 
@@ -49,9 +50,32 @@ public class TeleOp extends OpMode {
         double tarY = 0.1;
         double dX = tarX - robot.getX();
         double dY = tarY - robot.getY();
-        double r = Math.toDegrees(Math.asin(dX / (Math.sqrt(dX * dX + dY * dY))));
 
-        robot.pollenTurret.rotateTo(r, robot.telemetry);
+        robot.pollenTurret.rotateTo(0, robot.telemetry);
+        robot.nectarTurret.rotateTo(0, robot.telemetry);
+
+        double shootPower = applyDeadband(gamepad1.left_trigger);
+
+        robot.pollenTurret.setShooterPower(shootPower);
+        robot.nectarTurret.setShooterPower(shootPower);
+        if (shootPower != 0) {
+            robot.sorter.setNectarKickerPower(.3);
+            robot.sorter.setPollenKickerPower(.7);
+        } else {
+            robot.sorter.setPollenKickerPower(0);
+            robot.sorter.setNectarKickerPower(0);
+        }
+
+        if (gamepad1.dpadRightWasPressed()) {
+            rotation += 10;
+        }
+        if (gamepad1.dpadLeftWasPressed()) {
+            rotation -= 10;
+        }
+
+        robot.nectarTurret.rotateTo(rotation, robot.telemetry);
+
+//        robot.pollenTurret.rotateTo(r, robot.telemetry);
     }
 
     private double applyDeadband(double value) {

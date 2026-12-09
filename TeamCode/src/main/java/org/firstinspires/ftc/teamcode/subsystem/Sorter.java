@@ -12,8 +12,6 @@ public class Sorter {
     public Sorter(HardwareMap hardwareMap) {
         pollenKicker = hardwareMap.get(CRServo.class, "pollenKicker");
         nectarKicker = hardwareMap.get(DcMotorEx.class, "nectarKicker");
-
-        pollenKicker.setDirection(DcMotorSimple.Direction.REVERSE);
     }
 
     public void setPollenKickerPower(double power) {

@@ -108,7 +108,7 @@ public class Robot {
     }
 
     public void update() {
-        drive.setDrivePowers(0, 0, 0, 0);
+//        drive.setDrivePowers(0, 0, 0, 0);
 
         pinpoint.update();
         telemetry.update();

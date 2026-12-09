@@ -27,7 +27,7 @@ public class Turret {
 
     private final double MOTOR_MAX_RPM = 1620;
     private final double MOTOR_TICKS_PER_REV = 103.8;
-    private final double GEAR_RATIO = 14.0 / 8.0;
+    private final double GEAR_RATIO = 20.0 / 8.0;
     private final double TRANSFER_COEFFICIENT = 1;
 
     public Turret(HardwareMap hardwareMap, String rotationName, String shooterName) {
@@ -61,7 +61,8 @@ public class Turret {
     }
 
     public double getMMPerSecond(double x, double y) {
-        double distance = Math.sqrt(Math.pow(xT - x, 2) + Math.pow(yT - y, 2));
+//        double distance = Math.sqrt(Math.pow(xT - x, 2) + Math.pow(yT - y, 2));
+        double distance = Math.hypot(xT - x, yT - y);
 
         double v = Math.sqrt((Constants.GRAVITY * Math.pow(distance, 2)) / (2 * Math.pow(Math.cos(Math.toRadians(THETA)), 2) * (Math.tan(Math.toRadians(THETA)) * distance - (zT - z0))));
 

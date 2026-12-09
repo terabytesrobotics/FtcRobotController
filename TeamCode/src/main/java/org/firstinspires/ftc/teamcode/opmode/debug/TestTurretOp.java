@@ -82,18 +82,18 @@ public class TestTurretOp extends OpMode {
 //            pollenShooterPower -= .05;
 //        }
 
-        if (gamepad2.dpadUpWasPressed()) {
-            nectarShooterPower += .05;
-        }
-        if (gamepad2.dpadDownWasPressed()) {
-            nectarShooterPower -= .05;
-        }
-
         if (gamepad1.dpadUpWasPressed()) {
             collectorPower += .05;
         }
         if (gamepad1.dpadDownWasPressed()) {
             collectorPower -= .05;
+        }
+
+        if (gamepad2.dpadUpWasPressed()) {
+            nectarShooterPower += .05;
+        }
+        if (gamepad2.dpadDownWasPressed()) {
+            nectarShooterPower -= .05;
         }
 
 //        if (gamepad1.dpadRightWasPressed()) {
