@@ -64,7 +64,7 @@ public class Robot {
     private double maxTranslationPower = 0.7;
     private double maxRotationPower = 0.60;
     private final ElapsedTime updateTimer = new ElapsedTime();
-    private double updateDTSeconds = 0;
+    public double updateDTSeconds = 0;
 
 //    private double cellSamplingMM = 30;
 //    private AStarPathfinder drivePathfinder = new AStarPathfinder(20 * Constants.IN_TO_MM, 22 * Constants.IN_TO_MM, cellSamplingMM, StaticGameElementMappings.obstacleNodes(cellSamplingMM));

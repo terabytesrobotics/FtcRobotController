@@ -100,6 +100,10 @@ public class Turret {
         return shooterMotor.getVelocity(AngleUnit.DEGREES) * (60.0 / 360.0);
     }
 
+    public double getShooterPower() {
+        return getShooterRPM() / MOTOR_MAX_RPM;
+    }
+
     public double getFlywheelRPM() {
         return getShooterRPM() * GEAR_RATIO;
     }

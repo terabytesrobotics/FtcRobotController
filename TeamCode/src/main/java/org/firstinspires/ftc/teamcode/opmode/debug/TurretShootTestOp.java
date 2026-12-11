@@ -25,5 +25,9 @@ public class TurretShootTestOp extends OpMode {
         robot.pollenTurret.setShooterPower(power);
 
         robot.updateDashboard();
+
+        robot.telemetry.addData("ball mmps", ballMMPS);
+        robot.telemetry.addData("speed", speed);
+        robot.telemetry.addData("power", power);
     }
 }
