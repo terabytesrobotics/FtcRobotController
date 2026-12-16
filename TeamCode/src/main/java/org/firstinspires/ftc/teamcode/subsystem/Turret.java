@@ -83,7 +83,7 @@ public class Turret {
     }
 
     public boolean setShooterPower(double power) {
-        shooterMotor.setPower(Math.max(-1, Math.min(power, 1)));
+        shooterMotor.setPower(Math.max(0, Math.min(power, 1)));
 
         return true;
     }

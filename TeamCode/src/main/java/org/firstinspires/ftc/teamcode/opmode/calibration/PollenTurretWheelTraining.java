@@ -1,84 +1,42 @@
-package org.firstinspires.ftc.teamcode.opmode;
+package org.firstinspires.ftc.teamcode.opmode.calibration;
 
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.teamcode.Robot;
-import org.firstinspires.ftc.teamcode.subsystem.TestSubsystem;
 
-@com.qualcomm.robotcore.eventloop.opmode.TeleOp(name = "TeleOp", group = "Starter Bot")
-public class TeleOp extends OpMode {
+@com.qualcomm.robotcore.eventloop.opmode.TeleOp(name = "PollenTurretWheelTraining", group = "Calibration")
+public class PollenTurretWheelTraining extends OpMode {
     Robot robot;
-    final double DEADBAND = 0.05;
-    double rotation = 0;
-//    TestSubsystem subsys;
+    final double STEP = .1;
+    final double MIN = .3; // 30% power
+    double power = MIN;
+    long lastIncrement = 0;
 
     @Override
     public void init() {
         robot = new Robot(hardwareMap, telemetry);
-//        subsys = new TestSubsystem(hardwareMap);
     }
 
     @Override
     public void loop() {
         robot.update();
 
-        double forward = applyDeadband(-gamepad1.left_stick_y);
-        double strafe = applyDeadband(gamepad1.left_stick_x);
-        double rotate = applyDeadband(gamepad1.right_stick_x);
+        if (lastIncrement + 8000 < System.currentTimeMillis()) {
+            power += STEP;
+            lastIncrement = System.currentTimeMillis();
+        }
 
-        double fl = forward + strafe + rotate;
-        double fr = forward - strafe - rotate;
-        double bl = forward - strafe + rotate;
-        double br = forward + strafe - rotate;
 
-        double d = Math.max(Math.abs(forward) + Math.abs(strafe) + Math.abs(rotate), 1.0);
-        double speed = 1;
 
-        fl = speed * fl / d;
-        fr = speed * fr / d;
-        bl = speed * bl / d;
-        br = speed * br / d;
-
-        robot.drive.setDrivePowers(fl, fr, bl, br);
-
-        double power = applyDeadband(gamepad1.right_trigger);
-
-        robot.collector.setCenterPower(power);
-
-        double tarX = 0.1;
-        double tarY = 0.1;
-        double dX = tarX - robot.getX();
-        double dY = tarY - robot.getY();
-
-        robot.pollenTurret.rotateTo(0, robot.telemetry);
-        robot.nectarTurret.rotateTo(0, robot.telemetry);
-
-        double shootPower = applyDeadband(gamepad1.left_trigger);
-
-        robot.pollenTurret.setShooterPower(shootPower);
-        robot.nectarTurret.setShooterPower(shootPower);
-        if (shootPower != 0) {
-            robot.sorter.setNectarKickerPower(.3);
-            robot.sorter.setPollenKickerPower(.7);
+        if (power >= 1) {
+            requestOpModeStop();
         } else {
-            robot.sorter.setPollenKickerPower(0);
-            robot.sorter.setNectarKickerPower(0);
+            robot.pollenTurret.setShooterPower(power);
         }
 
-        if (gamepad1.dpadRightWasPressed()) {
-            rotation += 10;
-        }
-        if (gamepad1.dpadLeftWasPressed()) {
-            rotation -= 10;
-        }
+        robot.telemetry.addData("power", power);
 
-        robot.nectarTurret.rotateTo(rotation, robot.telemetry);
-
-//        robot.pollenTurret.rotateTo(r, robot.telemetry);
-    }
-
-    private double applyDeadband(double value) {
-        return Math.abs(value) < DEADBAND ? 0.0 : Range.clip(value, -1.0, 1.0);
+        robot.updateDashboard();
     }
 }
