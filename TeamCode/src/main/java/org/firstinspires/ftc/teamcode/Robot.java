@@ -77,8 +77,12 @@ public class Robot {
     public Robot(HardwareMap hardwareMap, Telemetry telemetry) {
         drive = new Drive(hardwareMap);
         collector = new Collector(hardwareMap);
-        pollenTurret = new Turret(hardwareMap, "pollenRot", "pollenShooter");
-        nectarTurret = new Turret(hardwareMap, "nectarRot", "nectarShooter");
+        // Gearbox-output RPM, ticks per gearbox-output revolution, flywheel overdrive.
+        pollenTurret = new Turret(hardwareMap, "pollenRot", "pollenShooter",
+                1620.0, 103.8, 20.0 / 8.0);
+        // Seed nectar with pollen's hardware values until the nectar hardware is verified.
+        nectarTurret = new Turret(hardwareMap, "nectarRot", "nectarShooter",
+                1620.0, 103.8, 20.0 / 8.0);
         nectarTurret.setShooterDirection(DcMotorSimple.Direction.REVERSE);
         sorter = new Sorter(hardwareMap);
         pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, "pinpoint");

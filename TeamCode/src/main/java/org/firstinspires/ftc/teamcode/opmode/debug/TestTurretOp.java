@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.opmode.debug;
 
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.teamcode.Robot;
 
@@ -45,49 +46,19 @@ public class TestTurretOp extends OpMode {
             collectorEnabled = !collectorEnabled;
         }
 
-        if (pollenShooterEnabled) {
-            robot.pollenTurret.setShooterPower(pollenShooterPower);
-        } else {
-            robot.pollenTurret.setShooterPower(0);
+        if (gamepad1.dpadUpWasPressed()) {
+            pollenShooterPower += .05;
         }
-
-        if (nectarShooterEnabled) {
-            robot.nectarTurret.setShooterPower(nectarShooterPower);
-        } else {
-            robot.nectarTurret.setShooterPower(0);
-        }
-
-        if (pollenKickerEnabled) {
-            robot.sorter.setPollenKickerPower(pollenKickerPower);
-        } else {
-            robot.sorter.setPollenKickerPower(0);
-        }
-
-        if (nectarKickerEnabled) {
-            robot.sorter.setNectarKickerPower(nectarKickerPower);
-        } else {
-            robot.sorter.setNectarKickerPower(0);
-        }
-
-        if (collectorEnabled) {
-            robot.collector.setCenterPower(collectorPower);
-        } else {
-            robot.collector.setCenterPower(0);
+        if (gamepad1.dpadDownWasPressed()) {
+            pollenShooterPower -= .05;
         }
 
 //        if (gamepad1.dpadUpWasPressed()) {
-//            pollenShooterPower += .05;
+//            collectorPower += .05;
 //        }
 //        if (gamepad1.dpadDownWasPressed()) {
-//            pollenShooterPower -= .05;
+//            collectorPower -= .05;
 //        }
-
-        if (gamepad1.dpadUpWasPressed()) {
-            collectorPower += .05;
-        }
-        if (gamepad1.dpadDownWasPressed()) {
-            collectorPower -= .05;
-        }
 
         if (gamepad2.dpadUpWasPressed()) {
             nectarShooterPower += .05;
@@ -116,12 +87,10 @@ public class TestTurretOp extends OpMode {
             nectarKickerPower -= .05;
         }
 
-        if (pollenShooterPower < 0) {
-            pollenShooterPower = 0;
-        }
-        if (pollenShooterPower > 1) {
-            pollenShooterPower = 1;
-        }
+        pollenShooterPower = Range.clip(pollenShooterPower, 0.0, 1.0);
+        nectarShooterPower = Range.clip(nectarShooterPower, 0.0, 1.0);
+        pollenKickerPower = Range.clip(pollenKickerPower, 0.0, 1.0);
+        nectarKickerPower = Range.clip(nectarKickerPower, 0.0, 1.0);
 
         if (targetRot > 100) {
             targetRot = 100;
@@ -130,32 +99,51 @@ public class TestTurretOp extends OpMode {
             targetRot = -100;
         }
 
-        if (pollenKickerPower < 0) {
-            pollenKickerPower = 0;
-        }
-        if (pollenKickerPower > 1) {
-            pollenKickerPower = 1;
-        }
+        double pollenShooterDuty = pollenShooterEnabled ? pollenShooterPower : 0.0;
+        double nectarShooterDuty = nectarShooterEnabled ? nectarShooterPower : 0.0;
+        double pollenKickerDuty = pollenKickerEnabled ? pollenKickerPower : 0.0;
+        double nectarKickerDuty = nectarKickerEnabled ? nectarKickerPower : 0.0;
+        double collectorDuty = collectorEnabled ? collectorPower : 0.0;
+        robot.pollenTurret.setShooterPower(pollenShooterDuty);
+        robot.nectarTurret.setShooterPower(nectarShooterDuty);
+        robot.sorter.setPollenKickerPower(pollenKickerDuty);
+        robot.sorter.setNectarKickerPower(nectarKickerDuty);
+        robot.collector.setCenterPower(collectorDuty);
 
         robot.pollenTurret.rotateTo(targetRot, robot.telemetry);
         robot.nectarTurret.rotateTo(targetRot, robot.telemetry);
 
         robot.telemetry.addData("pollen shooter enabled", pollenShooterEnabled);
-        robot.telemetry.addData("pollen shooter power", pollenShooterPower);
+        robot.telemetry.addData("Pollen shooter duty setting", pollenShooterPower);
+        robot.telemetry.addData("Pollen shooter duty command (0-1)", pollenShooterDuty);
         robot.telemetry.addData("nectar shooter enabled", nectarShooterEnabled);
-        robot.telemetry.addData("nectar shooter power", nectarShooterPower);
+        robot.telemetry.addData("Nectar shooter duty setting", nectarShooterPower);
+        robot.telemetry.addData("Nectar shooter duty command (0-1)", nectarShooterDuty);
         robot.telemetry.addData("pollen kicker enabled", pollenKickerEnabled);
-        robot.telemetry.addData("pollen kicker power", pollenKickerPower);
+        robot.telemetry.addData("Pollen kicker duty setting", pollenKickerPower);
+        robot.telemetry.addData("Pollen kicker duty command (0-1)", pollenKickerDuty);
         robot.telemetry.addData("nectar kicker enabled", nectarKickerEnabled);
-        robot.telemetry.addData("nectar kicker power", nectarKickerPower);
+        robot.telemetry.addData("Nectar kicker duty setting", nectarKickerPower);
+        robot.telemetry.addData("Nectar kicker duty command (0-1)", nectarKickerDuty);
         robot.telemetry.addData("collector enabled", collectorEnabled);
-        robot.telemetry.addData("collector power", collectorPower);
-        robot.telemetry.addData("rot", targetRot);
-        robot.telemetry.addData("pollen rpm", robot.pollenTurret.getShooterRPM());
-        robot.telemetry.addData("nectar rpm", robot.nectarTurret.getShooterRPM());
-        robot.telemetry.addData("pollen flywheel rpm", robot.pollenTurret.getFlywheelRPM());
-        robot.telemetry.addData("nectar flywheel rpm", robot.nectarTurret.getFlywheelRPM());
+        robot.telemetry.addData("Collector duty command (0-1)", collectorDuty);
+        robot.telemetry.addData("Turret rotation target (deg)", targetRot);
+        robot.telemetry.addData("Pollen gearbox output (RPM)", robot.pollenTurret.getShooterRPM());
+        robot.telemetry.addData("Nectar gearbox output (RPM)", robot.nectarTurret.getShooterRPM());
+        robot.telemetry.addData("Pollen flywheel estimate (RPM)", robot.pollenTurret.getFlywheelRPM());
+        robot.telemetry.addData("Nectar flywheel estimate (RPM)", robot.nectarTurret.getFlywheelRPM());
 
         robot.updateDashboard();
+    }
+
+    @Override
+    public void stop() {
+        if (robot != null) {
+            robot.pollenTurret.setShooterPower(0.0);
+            robot.nectarTurret.setShooterPower(0.0);
+            robot.sorter.setPollenKickerPower(0.0);
+            robot.sorter.setNectarKickerPower(0.0);
+            robot.collector.setCenterPower(0.0);
+        }
     }
 }
