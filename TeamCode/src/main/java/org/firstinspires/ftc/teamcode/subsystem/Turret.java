@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.subsystem;
 
+import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
@@ -8,6 +9,7 @@ import com.qualcomm.robotcore.hardware.configuration.typecontainers.MotorConfigu
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 import org.firstinspires.ftc.teamcode.util.Constants;
 
 public class Turret {
@@ -25,19 +27,26 @@ public class Turret {
     private final double SHOOTING_WHEEL_DIAMETER = 96;
     private final double SHOOTING_WHEEL_RADIUS = SHOOTING_WHEEL_DIAMETER / 2;
 
-    private final double MOTOR_MAX_RPM = 1620;
-    private final double MOTOR_TICKS_PER_REV = 103.8;
-    private final double GEAR_RATIO = 20.0 / 8.0;
+    private final double motorMaxRpm;
+    private final double motorTicksPerRev;
+    private final double flywheelRevsPerMotorOutputRev;
     private final double TRANSFER_COEFFICIENT = 1;
 
-    public Turret(HardwareMap hardwareMap, String rotationName, String shooterName) {
+    public Turret(HardwareMap hardwareMap, String rotationName, String shooterName,
+                  double motorMaxRpm, double motorTicksPerRev,
+                  double flywheelRevsPerMotorOutputRev) {
+        this.motorMaxRpm = motorMaxRpm;
+        this.motorTicksPerRev = motorTicksPerRev;
+        this.flywheelRevsPerMotorOutputRev = flywheelRevsPerMotorOutputRev;
         rotationServo = hardwareMap.get(Servo.class, rotationName);
         shooterMotor = hardwareMap.get(DcMotorEx.class, shooterName);
 
+        shooterMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+
         MotorConfigurationType motorType = shooterMotor.getMotorType().clone();
 
-        motorType.setTicksPerRev(MOTOR_TICKS_PER_REV);
-        motorType.setMaxRPM(MOTOR_MAX_RPM);
+        motorType.setTicksPerRev(motorTicksPerRev);
+        motorType.setMaxRPM(motorMaxRpm);
 
         shooterMotor.setMotorType(motorType);
     }
@@ -53,9 +62,11 @@ public class Turret {
 
         rotationServo.setPosition(pwm);
 
-        t.addData("target turret angle", deg);
-        t.addData("servo angle", servoDeg);
-        t.addData("pwm", pwm);
+        if (t != null) {
+            t.addData("target turret angle", deg);
+            t.addData("servo angle", servoDeg);
+            t.addData("pwm", pwm);
+        }
 
         return true;
     }
@@ -73,13 +84,13 @@ public class Turret {
         double vWheel = vBall / TRANSFER_COEFFICIENT;
         double wheelRPM = (vWheel * 60.0) / (2.0 * Math.PI * SHOOTING_WHEEL_RADIUS);
 
-        return wheelRPM / GEAR_RATIO;
+        return wheelRPM / flywheelRevsPerMotorOutputRev;
     }
 
     public double getPowerForSpeed(double vBall) {
         double targetMotorRPM = getMotorRPMForSpeed(vBall);
 
-        return Math.max(0, Math.min(targetMotorRPM / MOTOR_MAX_RPM, 1));
+        return Math.max(0, Math.min(targetMotorRPM / motorMaxRpm, 1));
     }
 
     public boolean setShooterPower(double power) {
@@ -93,19 +104,30 @@ public class Turret {
     }
 
     public void setShooterRPM(double rpm) {
-        shooterMotor.setVelocity(rpm * MOTOR_TICKS_PER_REV / 60.0);
+        shooterMotor.setVelocity(rpm * motorTicksPerRev / 60.0);
     }
 
     public double getShooterRPM() {
         return shooterMotor.getVelocity(AngleUnit.DEGREES) * (60.0 / 360.0);
     }
 
+    public double getShooterCurrentAmps() {
+        return shooterMotor.getCurrent(CurrentUnit.AMPS);
+    }
+
     public double getShooterPower() {
-        return getShooterRPM() / MOTOR_MAX_RPM;
+        return getShooterRPM() / motorMaxRpm;
     }
 
     public double getFlywheelRPM() {
-        return getShooterRPM() * GEAR_RATIO;
+        return getShooterRPM() * flywheelRevsPerMotorOutputRev;
+    }
+
+    // Nominal wheel surface speed, not measured ball exit velocity.
+    public double flywheelSurfaceFeetPerSecond(double gearboxOutputRpm) {
+        double wheelRevsPerSecond = gearboxOutputRpm * flywheelRevsPerMotorOutputRev / 60.0;
+        double circumferenceFeet = Math.PI * SHOOTING_WHEEL_DIAMETER / 304.8;
+        return wheelRevsPerSecond * circumferenceFeet;
     }
 
     public void setRotDirection(Servo.Direction direction) {
