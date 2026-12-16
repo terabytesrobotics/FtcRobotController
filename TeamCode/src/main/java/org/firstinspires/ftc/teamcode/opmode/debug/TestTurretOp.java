@@ -11,7 +11,7 @@ public class TestTurretOp extends OpMode {
     Robot robot;
     private double pollenShooterPower = 0;
     private double nectarShooterPower = 0;
-    private double collectorPower = .35;
+    private double collectorPower = .45;
     private double pollenKickerPower = 0;
     private double nectarKickerPower = 0;
     private double targetRot = 0;
