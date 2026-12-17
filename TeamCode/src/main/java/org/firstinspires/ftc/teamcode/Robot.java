@@ -79,8 +79,7 @@ public class Robot {
         collector = new Collector(hardwareMap);
         // Gearbox-output RPM, ticks per gearbox-output revolution, flywheel overdrive.
         pollenTurret = new Turret(hardwareMap, "pollenRot", "pollenShooter",
-                1620.0, 103.8, 20.0 / 8.0);
-        // Seed nectar with pollen's hardware values until the nectar hardware is verified.
+                6000.0, 28.0, 10.0 / 10.0);
         nectarTurret = new Turret(hardwareMap, "nectarRot", "nectarShooter",
                 1620.0, 103.8, 20.0 / 8.0);
         nectarTurret.setShooterDirection(DcMotorSimple.Direction.REVERSE);

@@ -15,10 +15,9 @@ import java.util.Locale;
 @com.qualcomm.robotcore.eventloop.opmode.TeleOp(name = "TurretPIDControl", group = "Debug")
 public class TurretPIDControlOp extends OpMode {
     Robot robot;
-    private final ShooterControl pollen = new ShooterControl(1620 * 0.7, .025, .65);
-    private final ShooterControl nectar = new ShooterControl(1620 * 0.7, .025, .65);
-    // Keep exact gearbox RPM steps internally so changing display units cannot change tuning.
-    private static final double RPM_STEP = 10.0;
+    // Gearbox RPM target and step, duty per RPM, holding duty. Both wheels start at 2835 RPM.
+    private final ShooterControl pollen = new ShooterControl(2835.0, 25.0, .010, .65);
+    private final ShooterControl nectar = new ShooterControl(1620 * 0.7, 10.0, .025, .65);
     private static final double DUTY_STEP = 0.05;
     private static final double DRIVE_DEADBAND = 0.05;
     // goBILDA 5203-2402-0003 at 12 V. Reference only, not a continuous current limit.
@@ -36,6 +35,7 @@ public class TurretPIDControlOp extends OpMode {
 
     private static final class ShooterControl {
         final PIDController controller;
+        final double rpmStep;
         double currentAmps;
         double targetRpm;
         double holdDuty;
@@ -43,8 +43,9 @@ public class TurretPIDControlOp extends OpMode {
         boolean enabled;
         boolean kickerEnabled;
 
-        ShooterControl(double targetRpm, double kP, double holdDuty) {
+        ShooterControl(double targetRpm, double rpmStep, double kP, double holdDuty) {
             this.targetRpm = targetRpm;
+            this.rpmStep = rpmStep;
             this.holdDuty = holdDuty;
             controller = new PIDController(kP, 0.0, 0.0);
         }
@@ -134,7 +135,7 @@ public class TurretPIDControlOp extends OpMode {
         robot.telemetry.addData(label + "Shooter", String.format(Locale.US,
                 "%s | kP %.5g duty/RPM | hold %.0f%% | step %.3f ft/s",
                 shooter.enabled ? "On" : "Off", shooter.controller.kP, shooter.holdDuty * 100,
-                turret.flywheelSurfaceFeetPerSecond(RPM_STEP)));
+                turret.flywheelSurfaceFeetPerSecond(shooter.rpmStep)));
         robot.telemetry.addData(label + "P correction (duty)", pidPower);
     }
 
@@ -153,7 +154,7 @@ public class TurretPIDControlOp extends OpMode {
             shooter.kickerDutySetting = adjustDuty(shooter.kickerDutySetting, horizontal * DUTY_STEP);
             shooter.holdDuty = adjustDuty(shooter.holdDuty, vertical * DUTY_STEP);
         } else {
-            shooter.targetRpm = Math.max(0.0, shooter.targetRpm + horizontal * RPM_STEP);
+            shooter.targetRpm = Math.max(0.0, shooter.targetRpm + horizontal * shooter.rpmStep);
             shooter.controller.kP *= Math.pow(1.1, vertical);
         }
     }
