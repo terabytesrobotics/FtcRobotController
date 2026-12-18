@@ -1,0 +1,13 @@
+# Abstraction
+Keep new code abstracted in a way that aligns with the rest of the project. Abstraction should be easy to read and modify. Keep things centralized in Robot and its children. Opmodes should be short and clean, using mostly functions owned by Robot. Use constants for things that we may need to change in the future.
+
+# Comments
+Use short, concise comments that describe math that can't be immediately understood by a human. Comments should not describe basic, fundamental Java concepts or features that are not crucial to the understanding of the process and/or method of a feature.
+
+# Future
+The final robot will ideally have:
+- 2 independent turrets that rotate to the hive for the team that we are on and the physical side that we are on
+- A* for auto opmode movement
+- Localization with the April Tags on the hive
+- Theoretical physics calculations to determine the speed at which the shooter should spin
+- An auto opmode builder that will be transformed to work on the other team
