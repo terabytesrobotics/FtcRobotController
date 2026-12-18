@@ -54,11 +54,14 @@ public class TeleOp extends OpMode {
         robot.pollenTurret.rotateTo(0, robot.telemetry);
         robot.nectarTurret.rotateTo(0, robot.telemetry);
 
-        double shootPower = applyDeadband(gamepad1.left_trigger);
+//        double shootPower = applyDeadband(gamepad1.left_trigger);
+        double ballMMPS = robot.pollenTurret.getMMPerSecond(robot.getX(), robot.getY());
+        double tSpeed = robot.pollenTurret.getMotorRPMForSpeed(ballMMPS);
+        double shootPower = robot.pollenTurret.getPowerForSpeed(tSpeed);
 
         robot.pollenTurret.setShooterPower(shootPower);
         robot.nectarTurret.setShooterPower(shootPower);
-        if (shootPower != 0) {
+        if (power != 0) {
             robot.sorter.setNectarKickerPower(.3);
             robot.sorter.setPollenKickerPower(.7);
         } else {

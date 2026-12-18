@@ -53,7 +53,7 @@ public class Turret {
 
     // servo to turret is 1:1.16
     public boolean rotateTo(double deg, Telemetry t) {
-        deg = Math.max(-203, Math.min(deg, 203));
+        deg = Math.max(-80, Math.min(deg, 80));
 
         double servoDeg = deg / 1.16;
         double pwm = (servoDeg + maxTurretRot / 2) / maxTurretRot;

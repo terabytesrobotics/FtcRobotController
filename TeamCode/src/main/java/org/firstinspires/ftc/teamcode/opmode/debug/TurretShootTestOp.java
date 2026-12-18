@@ -19,7 +19,8 @@ public class TurretShootTestOp extends OpMode {
     public void loop() {
         robot.update();
 
-        double ballMMPS = robot.pollenTurret.getMMPerSecond(5.5 * 12 * Constants.IN_TO_MM, 5.5 * 12 * Constants.IN_TO_MM);
+//        double ballMMPS = robot.pollenTurret.getMMPerSecond(5.5 * 12 * Constants.IN_TO_MM, 5.5 * 12 * Constants.IN_TO_MM);
+        double ballMMPS = robot.pollenTurret.getMMPerSecond(robot.getX(), robot.getY());
         double speed = robot.pollenTurret.getMotorRPMForSpeed(ballMMPS);
         double power = robot.pollenTurret.getPowerForSpeed(speed);
         robot.pollenTurret.setShooterPower(power);
