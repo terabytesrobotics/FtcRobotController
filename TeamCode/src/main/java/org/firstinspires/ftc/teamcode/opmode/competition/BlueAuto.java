@@ -1,0 +1,12 @@
+package org.firstinspires.ftc.teamcode.opmode.competition;
+
+import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+
+import org.firstinspires.ftc.teamcode.Robot.Alliance;
+
+@Autonomous(name = "BLUE AUTO", group = "Competition")
+public final class BlueAuto extends BioBuzzAuto {
+    public BlueAuto() {
+        super(Alliance.BLUE);
+    }
+}
