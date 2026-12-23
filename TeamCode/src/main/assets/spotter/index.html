@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shot Spotter</title><link rel="stylesheet" href="/style.css">
+<body>
+<header><div class="shell">
+<div class="logo"><svg viewBox="0 0 52 40" aria-hidden="true"><path d="M14 10A17 17 0 1 1 14 30M3 15h17q3 0 5 6t5 0l3-6h7M5 22h12"/></svg>Shot Spotter</div>
+<nav><button data-do="feed">Feed</button><button data-do="history">History</button><button data-do="learn">Learning</button></nav>
+<b id="mode">Connecting…</b></div></header>
+<div id="notice" role="alert"></div>
+<main class="shell" id="view"></main>
+<footer hidden><div class="shell">
+<strong>Practice driver</strong><button data-do="one">Try suggestion</button><button id="auto" data-do="auto">▶ Auto feed</button>
+<button id="starter" data-do="starter">Starter set</button>
+<label id="driver-note" hidden>Area
+<select id="area"><option>RED Audience</option><option>RED Non-audience</option>
+<option>BLUE Audience</option><option>BLUE Non-audience</option></select></label>
+</div></footer>
+<script src="/app.js"></script></body></html>

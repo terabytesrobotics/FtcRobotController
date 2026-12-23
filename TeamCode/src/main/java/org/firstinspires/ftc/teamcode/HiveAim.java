@@ -9,8 +9,8 @@ import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 // Team-measured CELL centers in F. Both tilt states have the same horizontal aim point.
 @Config
 public final class HiveAim {
-    private static final double CELL_X_IN = 20;
-    private static final double CELL_Y_IN = 13.25;
+    public static final double CELL_X_IN = 20;
+    public static final double CELL_Y_IN = 13.25;
 
     // Provisional pivot positions relative to the localization origin in R.
     public static double POLLEN_FORWARD_IN = -4;
@@ -35,10 +35,16 @@ public final class HiveAim {
         leftIn = -dx * Math.sin(heading) + dy * Math.cos(heading);
     }
 
-    String side() { return audience ? "Audience" : "Non-audience"; }
+    public String side() { return audience ? "Audience" : "Non-audience"; }
 
-    double pollenDegrees() { return bearing(POLLEN_FORWARD_IN, POLLEN_LEFT_IN); }
-    double nectarDegrees() { return bearing(NECTAR_FORWARD_IN, NECTAR_LEFT_IN); }
+    public double pollenDegrees() { return bearing(POLLEN_FORWARD_IN, POLLEN_LEFT_IN); }
+    public double nectarDegrees() { return bearing(NECTAR_FORWARD_IN, NECTAR_LEFT_IN); }
+
+    public double rangeIn(boolean pollen) {
+        double forward = forwardIn - (pollen ? POLLEN_FORWARD_IN : NECTAR_FORWARD_IN);
+        double left = leftIn - (pollen ? POLLEN_LEFT_IN : NECTAR_LEFT_IN);
+        return Math.hypot(forward, left);
+    }
 
     private double bearing(double pivotForward, double pivotLeft) {
         double forward = forwardIn - pivotForward;

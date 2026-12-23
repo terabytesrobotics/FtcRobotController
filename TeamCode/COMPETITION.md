@@ -10,8 +10,10 @@ use the same robot-relative controls, not mirrored sticks. Alliance scopes pose 
 - Left trigger: proportional center collector. RB: toggle both flywheels together.
 - Right trigger: feed both while held and enabled (pollen 70%, nectar 30%).
   No automatic firing or speed, aim or tilt interlock. Verify the selected CELL is up before feeding.
-- D-pad up/down: adjust both speeds (pollen 25 gearbox RPM from 2835,
-  nectar 10 from 1134). No manual turret steering.
+- D-pad up/down: adjust both fallback speeds (pollen 25 gearbox RPM from 2835,
+  nectar 10 from 1134). No manual turret steering. When Speed source is
+  **Shot band**, the [Shot Lab](SHOT_LAB.md) estimate takes precedence for
+  that wheel. No exploration offsets in competition. Verify the fallback too.
 - Gamepad 2 is unused. Use the separate tuning modes for calibration and gains.
 
 ## Automatic heading in TeleOp

@@ -16,6 +16,7 @@ public abstract class BioBuzzOpMode extends OpMode {
 
     @Override public final void init() {
         robot = new Robot(hardwareMap, telemetry, alliance);
+        robot.loadShotCurves();
     }
 
     @Override public final void init_loop() {

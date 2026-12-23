@@ -1,0 +1,113 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Shot Lab · field notebook</title>
+<style>
+body{font:16px system-ui;background:#f5f4ee;color:#143745;max-width:1100px;margin:32px auto;padding:0 20px}
+h1{font-size:2.4em;letter-spacing:-.05em;margin:0}h2{margin:32px 0 8px}
+button,select{padding:9px;border:1px solid #9ab0b2;background:white;color:inherit;font:inherit;border-radius:6px}
+p{line-height:1.5}svg{width:100%;background:white;border-radius:10px}svg text{font:13px system-ui;fill:#345}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{padding:9px;border-bottom:1px solid #ccd6d4;text-align:left;vertical-align:top}
+div{overflow:auto}small{color:#456}#detail{min-height:48px}strong{color:#006958}
+</style>
+<h1>Shot Lab / field notebook</h1>
+<p><select id="wheel"><option>POLLEN</option><option>NECTAR</option></select>
+<button id="download">Export all latest labels · CSV</button></p>
+<p id="counts"></p>
+<svg id="graph" viewBox="0 0 960 450" role="img" aria-label="Measured flywheel speed versus range and shot outcome"></svg>
+<p><strong>● Made</strong> · <span style="color:#bb472a">× Missed</span> · ○ Unknown · teal bar: supported medians · navy dash: working target · dashed gray: ideal theory</p>
+<p id="detail">Point to or select a shot for pose, aim and result. Overlapping marks can hide repeats; see counts below.</p>
+<p id="fit"></p>
+<small>Theory: 60°, equal heights, no drag, perfect speed transfer. Measured values are wheel surface speeds, not exit speeds. No line across unsupported bins is used by the robot.</small>
+<h2>Evidence by range</h2>
+<p>Counts include all located shots. Speed groups show eligible makes / trials and Wilson 95% intervals for make probability, not confidence in band edges. Bold groups pass the repeatability test. Width is observed support, not a guaranteed tolerance.</p>
+<div><table><thead><tr><th>Range ±3 in</th><th>Made / missed / ?</th><th>Eligible ft/s · makes/trials [95%]</th><th>Band · width (ft/s)</th><th>Target</th></tr></thead><tbody id="rows"></tbody></table></div>
+<h2>Spotter log</h2>
+<div><table><thead><tr><th>#</th><th>Field / cell</th><th>X,Y (in)</th><th>Range</th><th>Aim error</th><th>Target / actual ft/s</th><th>Outcome</th><th>Observation</th><th>Source</th></tr></thead><tbody id="list"></tbody></table></div>
+<script>
+const data=/*SHOT_DATA*/;
+const el=id=>document.getElementById(id), fmt=n=>Number.isFinite(n)?n.toFixed(1):'—';
+function draw(tag,attrs,txt){
+ const n=document.createElementNS("http://www.w3.org/2000/svg",tag);
+ for(const k in attrs)n.setAttribute(k,attrs[k]);
+ if(txt!=null)n.textContent=txt;
+ el('graph').append(n);return n;
+}
+function row(table,parts){
+ const tr=el(table).insertRow();
+ for(const item of parts){const cell=tr.insertCell();if(item instanceof Node)cell.append(item);else cell.textContent=item}
+}
+function render(){
+ const key=el('wheel').value, shots=data.shots.filter(s=>s.wheel===key), bins=data[key].rows;
+ const points=shots.filter(s=>Number.isFinite(s.rangeIn)&&Number.isFinite(s.measuredFps));
+ el('counts').textContent=shots.length+' records · '+points.length+' plotted · '+(shots.length-points.length)+' missing range or speed · '+bins.filter(r=>r.target!=null).length+' supported ranges';
+ for(const id of ['graph','rows','list'])el(id).replaceChildren();
+ const xmax=points.reduce((a,s)=>Math.max(a,Math.ceil((s.rangeIn+4)/12)*12),96);
+ const theory=r=>Math.sqrt(9.81*r*.0254/Math.sin(Math.PI*2/3))/.3048;
+ const ymax=points.reduce((a,s)=>Math.max(a,Math.ceil((s.measuredFps+2)/10)*10),Math.max(50,Math.ceil(theory(xmax)/10)*10));
+ const x=r=>70+r*855/xmax,y=v=>390-v*350/ymax;
+ const line=(x1,y1,x2,y2,stroke,width=1)=>draw('line',{x1,y1,x2,y2,stroke,'stroke-width':width});
+ for(let i=0;i<=8;i++){
+  let r=xmax*i/8;line(x(r),40,x(r),390,'#e3e9e8');draw('text',{x:x(r)-10,y:410},fmt(r));
+ }
+ for(let i=0;i<=5;i++){
+  let v=ymax*i/5;line(70,y(v),925,y(v),'#e3e9e8');draw('text',{x:26,y:y(v)+5},fmt(v));
+ }
+ draw('text',{x:22,y:24},'Flywheel surface speed · ft/s');
+ draw('text',{x:380,y:436},'Pivot to cell · horizontal inches');
+ draw('polyline',{fill:'none',stroke:'#65727e','stroke-width':2,'stroke-dasharray':'6 5',points:Array.from({length:151},(_,i)=>[x(i*xmax/150),y(theory(i*xmax/150))].join(',')).join(' ')});
+ for(const r of bins){
+  const trials=document.createElement('div');
+  for(const t of r.trials){
+   const n=document.createElement(t.supported?'strong':'span');
+   n.textContent=t.speed+': '+t.makes.length+'/'+t.attempts+' ['+Math.round(t.low*100)+'–'+Math.round(t.high*100)+'%]';
+   trials.append(n,document.createElement('br'));
+  }
+  for(const [lo,hi] of r.bands)line(x(r.range),y(lo),x(r.range),y(hi),'#59cdb3',12);
+  if(r.target!=null)line(x(r.range)-10,y(r.target),x(r.range)+10,y(r.target),'#0e2749',3);
+  row('rows',[r.range,[r.successes,r.failures,r.total-r.successes-r.failures].join(' / '),trials,
+    r.bands.map(([lo,hi,w])=>fmt(lo)+'–'+fmt(hi)+' · '+fmt(w)).join('; ')||'Unsupported',fmt(r.target)]);
+ }
+ data.shots.forEach((s,i)=>{
+  if(s.wheel!==key)return;
+  const parts=[i+1,s.alliance+' '+(s.cell||'?'),fmt(s.xIn)+', '+fmt(s.yIn),fmt(s.rangeIn),fmt(s.aimErrorDeg)+'°',fmt(s.targetFps)+' / '+fmt(s.measuredFps),s.outcome,s.note,s.source];
+  row('list',parts);
+  if(!Number.isFinite(s.rangeIn)||!Number.isFinite(s.measuredFps))return;
+  const a=x(s.rangeIn),b=y(s.measuredFps);
+  const mark=s.outcome==='FAILURE'?draw('path',{d:'M'+(a-4)+' '+(b-4)+'l8 8m-8 0l8 -8',stroke:'#bb472a','stroke-width':2}):
+    draw('circle',{cx:a,cy:b,r:4,fill:s.outcome==='SUCCESS'?'#006958':'none',stroke:s.outcome==='SUCCESS'?'#006958':'#777'});
+  mark.onmouseenter=mark.onclick=()=>el('detail').textContent=parts.join(' · ');
+ });
+ explore(bins,x,y);
+}
+// Small centered least squares on supported range representatives, for visualization only.
+function regression(points,degree){
+ const n=degree+1, matrix=Array.from({length:n},(_,i)=>Array.from({length:n+1},(_,j)=>
+  points.reduce((sum,p)=>sum+((p.range-48)/48)**i*(j===n?p.target:((p.range-48)/48)**j),0)));
+ for(let i=0;i<n;i++){
+  const divisor=matrix[i][i];if(Math.abs(divisor)<1e-10)return ()=>NaN;
+  matrix[i]=matrix[i].map(v=>v/divisor);
+  for(let k=0;k<n;k++)if(k!==i)matrix[k]=matrix[k].map((v,j)=>v-matrix[k][i]*matrix[i][j]);
+ }
+ return r=>matrix.reduce((s,row,i)=>s+row[n]*((r-48)/48)**i,0);
+}
+function explore(rows,x,y){
+ const pts=rows.filter(r=>r.target!=null);
+ el('fit').textContent='Exploratory fit withheld: need six supported range groups.';
+ if(pts.length<6)return;
+ const mae=d=>pts.reduce((s,p,i)=>s+Math.abs(p.target-regression(pts.filter((_,j)=>i!==j),d)(p.range)),0)/pts.length;
+ const linear=mae(1),quad=mae(2),degree=quad<.9*linear&&linear>.01?2:1;
+ el('fit').textContent='Leave-one-range-out error: linear '+linear.toFixed(2)+' vs quadratic '+quad.toFixed(2)+' ft/s. Purple: exploratory '+(degree===2?'quadratic':'linear')+' fit only between adjacent supported groups.';
+ const fit=regression(pts,degree);
+ for(let i=1;i<pts.length;i++){
+  const a=pts[i-1].range,b=pts[i].range;
+  if(b-a===6)draw('polyline',{fill:'none',stroke:'#984cb6','stroke-width':2,points:Array.from({length:13},(_,k)=>[x(a+k/2),y(fit(a+k/2))].join(',')).join(' ')});
+ }
+}
+el('download').onclick=()=>{
+ const keys=Array.from(new Set(data.shots.flatMap(Object.keys)));
+ const quote=v=>'"'+String(v??'').replaceAll('"','""')+'"';
+ const csv=[keys.join(','),...data.shots.map(s=>keys.map(k=>quote(s[k])).join(','))].join('\r\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='shots.csv';a.click();
+};
+el('wheel').onchange=render;render();
+</script>

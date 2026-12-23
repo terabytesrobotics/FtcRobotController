@@ -14,6 +14,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 import org.firstinspires.ftc.teamcode.util.Constants;
 import org.firstinspires.ftc.teamcode.util.DashboardTelemetryWrapper;
 import org.firstinspires.ftc.teamcode.util.PIDController;
+import org.firstinspires.ftc.teamcode.training.ShotCurve;
 
 public class Turret {
     private static final double FALLBACK_DUTY = 0.65;
@@ -25,9 +26,12 @@ public class Turret {
     private double targetRpm, rpmStep, headingDeg;
     private double requestedHeadingDeg;
     private double measuredRpm, correction, feedforward, command;
+    private ShotCurve shotCurve;
+    private double appliedRpm, explorationFps;
+    private boolean learned;
 
     public void configureVelocity(double rpm, double step, double kP, ShooterCalibration curve) {
-        targetRpm = rpm;
+        targetRpm = appliedRpm = rpm;
         rpmStep = step;
         velocity.kP = kP;
         calibration = curve;
@@ -47,6 +51,23 @@ public class Turret {
         setTargetRPM(targetRpm + steps * rpmStep);
     }
 
+    public void useShotCurve(ShotCurve curve) { shotCurve = curve; }
+
+    public void setExplorationFps(double fps) { explorationFps = fps; }
+
+    public void selectShotSpeed(double rangeIn, double aimErrorDeg) {
+        double rpm = shotCurve == null ? Double.NaN : shotCurve.recommendedRPM(rangeIn, aimErrorDeg,
+                explorationFps, flywheelSurfaceFeetPerSecond(1.0), motorMaxRpm);
+        learned = Double.isFinite(rpm);
+        appliedRpm = learned ? rpm : targetRpm;
+    }
+
+    public double targetRPM() { return appliedRpm; }
+    public double measuredRPM() { return measuredRpm; }
+    public double commandedDuty() { return command; }
+    public boolean usingLearnedSpeed() { return learned; }
+    public double explorationFps() { return explorationFps; }
+
     public void setHeadingDegrees(double degrees) {
         if (!Double.isFinite(degrees)) return;
         headingRequested = true;
@@ -59,13 +80,15 @@ public class Turret {
     }
 
     public double getHeadingTargetDegrees() { return headingDeg; }
+    public Double headingCommandOrNull() { return headingRequested ? headingDeg : null; }
 
     // Positive heading is CCW in R. Speed is gearbox output RPM, before the chain.
     public void updateControls(double dtSeconds) {
         measuredRpm = getShooterRPM();
-        if (enabled && targetRpm > 0 && Double.isFinite(measuredRpm)) {
-            feedforward = calibration == null ? FALLBACK_DUTY : calibration.dutyForRpm(targetRpm);
-            correction = velocity.calculate(targetRpm, measuredRpm, Range.clip(dtSeconds, 1e-4, .1));
+        if (!learned) appliedRpm = targetRpm;
+        if (enabled && appliedRpm > 0 && Double.isFinite(measuredRpm)) {
+            feedforward = calibration == null ? FALLBACK_DUTY : calibration.dutyForRpm(appliedRpm);
+            correction = velocity.calculate(appliedRpm, measuredRpm, Range.clip(dtSeconds, 1e-4, .1));
         } else {
             velocity.reset();
             feedforward = correction = 0;
@@ -82,7 +105,8 @@ public class Turret {
             telemetry.addData(label + "Required heading (deg)", requestedHeadingDeg);
             telemetry.addData(label + "Commanded heading (deg)", headingDeg);
         }
-        telemetry.reportShooterSpeed(label, this, targetRpm, measuredRpm, command);
+        telemetry.addData(label + "Speed source", learned ? "Shot band" : "Manual RPM");
+        telemetry.reportShooterSpeed(label, this, appliedRpm, measuredRpm, command);
         telemetry.addData(label + "Feedforward duty (0-1)", feedforward);
         telemetry.addData(label + "P correction (duty)", correction);
     }
@@ -154,9 +178,12 @@ public class Turret {
 
     public double getMMPerSecond(double x, double y) {
         double distance = Math.hypot(xT - x, yT - y);
+        return idealBallMMPS(distance, zT - z0, THETA);
+    }
+
+    public static double idealBallMMPS(double distance, double heightDifference, double angleDeg) {
         double gravityMMPS2 = Constants.GRAVITY * 1000.0;
-        double thetaRad = Math.toRadians(THETA);
-        double heightDifference = zT - z0;
+        double thetaRad = Math.toRadians(angleDeg);
         double denominator = 2 * Math.pow(Math.cos(thetaRad), 2)
                 * (Math.tan(thetaRad) * distance - heightDifference);
 

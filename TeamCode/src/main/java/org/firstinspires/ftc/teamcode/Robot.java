@@ -26,6 +26,9 @@ import org.firstinspires.ftc.teamcode.subsystem.Drive;
 import org.firstinspires.ftc.teamcode.subsystem.ShooterCalibration;
 import org.firstinspires.ftc.teamcode.subsystem.Sorter;
 import org.firstinspires.ftc.teamcode.subsystem.Turret;
+import org.firstinspires.ftc.teamcode.training.Shot;
+import org.firstinspires.ftc.teamcode.training.ShotCurve;
+import org.firstinspires.ftc.teamcode.training.ShotLog;
 import org.firstinspires.ftc.teamcode.util.AStarPathfinder;
 import org.firstinspires.ftc.teamcode.util.DashboardTelemetryWrapper;
 import org.firstinspires.ftc.teamcode.util.MathHelper;
@@ -52,6 +55,7 @@ public class Robot {
     private static final double NECTAR_KICKER_DUTY = .30;
     private double collectorDuty, pollenKickerDuty, nectarKickerDuty;
     private final HiveAim hiveAim = new HiveAim();
+    private String curveWarning;
     private boolean feedRequested;
     private VoltageSensor battery;
     public Drive drive;
@@ -148,6 +152,22 @@ public class Robot {
         this.telemetry.setMsTransmissionInterval(50);
     }
 
+    public void loadShotCurves() {
+        try {
+            ShotLog log = new ShotLog(ShotLog.file());
+            if (log.unreadable() != 0) {
+                curveWarning = "Unreadable shot data; manual RPM";
+                return;
+            }
+            ShotCurve pollen = log.fit(Shot.Wheel.POLLEN);
+            ShotCurve nectar = log.fit(Shot.Wheel.NECTAR);
+            pollenTurret.useShotCurve(pollen);
+            nectarTurret.useShotCurve(nectar);
+        } catch (java.io.IOException | RuntimeException error) {
+            curveWarning = "Manual RPM: " + error;
+        }
+    }
+
     private void configurePinpoint(HardwareMap map) {
         pinpoint = map.get(GoBildaPinpointDriver.class, "pinpoint");
         pinpoint.setOffsets(-100.0, -30.0, DistanceUnit.MM);
@@ -205,15 +225,34 @@ public class Robot {
     }
 
     public void aimAtAllianceHive() {
+        aimAtAllianceHive(0);
+    }
+
+    public void aimAtAllianceHive(double trimDeg) {
         if (!hasFieldPose()) {
+            pollenTurret.selectShotSpeed(Double.NaN, Double.NaN);
+            nectarTurret.selectShotSpeed(Double.NaN, Double.NaN);
             telemetry.addData("Hive / Cell", "No pose - holding angles");
             return;
         }
         hiveAim.update(livePose, alliance);
-        pollenTurret.setHeadingDegrees(hiveAim.pollenDegrees());
-        nectarTurret.setHeadingDegrees(hiveAim.nectarDegrees());
+        target(pollenTurret, true, hiveAim.pollenDegrees(), trimDeg);
+        target(nectarTurret, false, hiveAim.nectarDegrees(), trimDeg);
         telemetry.addData("Hive / Cell", alliance + " " + hiveAim.side());
     }
+
+    private void target(Turret turret, boolean pollen, double bearing, double trimDeg) {
+        turret.setHeadingDegrees(bearing + trimDeg);
+        double range = hiveAim.rangeIn(pollen);
+        turret.selectShotSpeed(range, turret.getHeadingTargetDegrees() - bearing);
+        telemetry.addData((pollen ? "Pollen" : "Nectar") + " / Range (in)", range);
+    }
+
+    public HiveAim hiveAim() { return hiveAim; }
+
+    public double batteryVolts() { return battery == null ? Double.NaN : battery.getVoltage(); }
+
+    public double kickerDuty(boolean pollen) { return pollen ? pollenKickerDuty : nectarKickerDuty; }
 
     public void setShootersEnabled(boolean enabled) {
         pollenTurret.setEnabled(enabled);
@@ -232,6 +271,11 @@ public class Robot {
     public void updateControls() {
         controlsStarted = true;
         matchPose.checkpoint(livePose, System.currentTimeMillis(), false);
+        updateMechanisms();
+    }
+
+    // Training exercises the same mechanisms without checkpointing a practice pose for a match.
+    public void updateMechanisms() {
         pollenTurret.updateControls(updateDTSeconds);
         nectarTurret.updateControls(updateDTSeconds);
         pollenKickerDuty = feedRequested && pollenTurret.isEnabled() ? POLLEN_KICKER_DUTY : 0;
@@ -259,6 +303,7 @@ public class Robot {
     }
 
     public void updateTelemetry(String mode) {
+        if (curveWarning != null) telemetry.addData("Shot model", curveWarning);
         telemetry.addData("Mode", alliance + " " + mode);
         telemetry.addData("Localization", hasFieldPose() ? "Live Pinpoint" : "No current reading");
         telemetry.addData("Pinpoint", pinpointStatus);
