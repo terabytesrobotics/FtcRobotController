@@ -6,13 +6,84 @@ import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.hardware.configuration.typecontainers.MotorConfigurationType;
+import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 import org.firstinspires.ftc.teamcode.util.Constants;
+import org.firstinspires.ftc.teamcode.util.DashboardTelemetryWrapper;
+import org.firstinspires.ftc.teamcode.util.PIDController;
 
 public class Turret {
+    private static final double FALLBACK_DUTY = 0.65;
+    private static final double HEADING_LIMIT_DEG = 15;
+    private final PIDController velocity = new PIDController(0, 0, 0);
+    private ShooterCalibration calibration;
+    private boolean enabled;
+    private boolean headingRequested;
+    private double targetRpm, rpmStep, headingDeg;
+    private double measuredRpm, correction, feedforward, command;
+
+    public void configureVelocity(double rpm, double step, double kP, ShooterCalibration curve) {
+        targetRpm = rpm;
+        rpmStep = step;
+        velocity.kP = kP;
+        calibration = curve;
+    }
+
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+    }
+
+    public boolean isEnabled() { return enabled; }
+
+    public void setTargetRPM(double rpm) {
+        targetRpm = Double.isFinite(rpm) ? Range.clip(rpm, 0, motorMaxRpm) : 0;
+    }
+
+    public void adjustSpeed(int steps) {
+        setTargetRPM(targetRpm + steps * rpmStep);
+    }
+
+    public void setHeadingDegrees(double degrees) {
+        headingRequested = true;
+        headingDeg = Range.clip(degrees, -HEADING_LIMIT_DEG, HEADING_LIMIT_DEG);
+    }
+
+    public double getHeadingTargetDegrees() { return headingDeg; }
+
+    // Positive heading is CCW in R. Speed is gearbox output RPM, before the chain.
+    public void updateControls(double dtSeconds) {
+        measuredRpm = getShooterRPM();
+        if (enabled && targetRpm > 0 && Double.isFinite(measuredRpm)) {
+            feedforward = calibration == null ? FALLBACK_DUTY : calibration.dutyForRpm(targetRpm);
+            correction = velocity.calculate(targetRpm, measuredRpm, Range.clip(dtSeconds, 1e-4, .1));
+        } else {
+            velocity.reset();
+            feedforward = correction = 0;
+        }
+        command = Range.clip(feedforward + correction, 0, 1);
+        setShooterPower(command);
+        if (headingRequested) rotateTo(headingDeg, null);
+    }
+
+    public void report(DashboardTelemetryWrapper telemetry, String label) {
+        telemetry.addData(label + "Shooter", (enabled ? "On" : "Off")
+                + (calibration == null ? " | fallback" : " | calibrated"));
+        if (headingRequested) telemetry.addData(label + "Commanded heading (deg)", headingDeg);
+        telemetry.reportShooterSpeed(label, this, targetRpm, measuredRpm, command);
+        telemetry.addData(label + "Feedforward duty (0-1)", feedforward);
+        telemetry.addData(label + "P correction (duty)", correction);
+    }
+
+    public void stop() {
+        enabled = false;
+        velocity.reset();
+        command = feedforward = correction = 0;
+        setShooterPower(0);
+    }
+
     private final double maxTurretRot = 350;
 
     private Servo rotationServo;

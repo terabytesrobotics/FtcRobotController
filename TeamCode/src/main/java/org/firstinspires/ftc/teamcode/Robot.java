@@ -1,5 +1,7 @@
 package org.firstinspires.ftc.teamcode;
 
+import android.content.SharedPreferences;
+
 import com.acmerobotics.dashboard.FtcDashboard;
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.hardware.limelightvision.LLResult;
@@ -7,6 +9,7 @@ import com.qualcomm.hardware.limelightvision.LLResultTypes;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
 
@@ -20,6 +23,7 @@ import org.firstinspires.ftc.teamcode.drive.WheelPowers;
 import org.firstinspires.ftc.teamcode.element.StaticGameElementMappings;
 import org.firstinspires.ftc.teamcode.subsystem.Collector;
 import org.firstinspires.ftc.teamcode.subsystem.Drive;
+import org.firstinspires.ftc.teamcode.subsystem.ShooterCalibration;
 import org.firstinspires.ftc.teamcode.subsystem.Sorter;
 import org.firstinspires.ftc.teamcode.subsystem.Turret;
 import org.firstinspires.ftc.teamcode.util.AStarPathfinder;
@@ -33,10 +37,20 @@ import org.firstinspires.ftc.vision.apriltag.AprilTagLibrary;
 import org.firstinspires.ftc.vision.apriltag.AprilTagProcessor;
 
 import java.util.List;
+import java.util.Locale;
 
 // https://github.com/FIRST-Tech-Challenge/FtcRobotController/blob/master/FtcRobotController/src/main/java/org/firstinspires/ftc/robotcontroller/external/samples/SensorLimelight3A.java
 public class Robot {
-    GoBildaPinpointDriver pinpoint;
+    public enum Alliance { RED, BLUE }
+    public final Alliance alliance;
+    private final MatchPose matchPose;
+    private GoBildaPinpointDriver pinpoint;
+    private Pose2D livePose;
+    private String pinpointStatus = "Waiting";
+    private static final double NECTAR_KICKER_DUTY = .30;
+    private double collectorDuty, nectarKickerDuty;
+    private boolean feedRequested;
+    private VoltageSensor battery;
     public Drive drive;
     public Collector collector;
     public Turret pollenTurret;
@@ -46,8 +60,7 @@ public class Robot {
     public AprilTagLibrary aprilTagLib;
     private VisionPortal visionPortal;
     public HardwareMap hardwareMap;
-//    public Telemetry telemetry;
-    public static DashboardTelemetryWrapper telemetry;
+    public final DashboardTelemetryWrapper telemetry;
     private final int moveToThreshold = 5;
     private final double rotateToThreshold = Math.PI / 32.0;
     private final double minPunchApplication = 0.05;
@@ -74,7 +87,16 @@ public class Robot {
     private List<Node> lastAStarPath;
     private int pathIndex;
 
+    /** Legacy modes expect a reset origin. Competition modes must supply an alliance. */
+    @Deprecated
     public Robot(HardwareMap hardwareMap, Telemetry telemetry) {
+        this(hardwareMap, telemetry, null);
+    }
+
+    public Robot(HardwareMap hardwareMap, Telemetry telemetry, Alliance alliance) {
+        this.alliance = alliance;
+        matchPose = alliance == null ? null : new MatchPose(
+                hardwareMap.appContext.getSharedPreferences("biobuzz-localization", 0), alliance.name());
         drive = new Drive(hardwareMap);
         collector = new Collector(hardwareMap);
         // Gearbox-output RPM, ticks per gearbox-output revolution, flywheel overdrive.
@@ -84,22 +106,36 @@ public class Robot {
                 1620.0, 103.8, 20.0 / 8.0);
         nectarTurret.setShooterDirection(DcMotorSimple.Direction.REVERSE);
         sorter = new Sorter(hardwareMap);
-        pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, "pinpoint");
-
-        // configure pinpoint
-        pinpoint.setOffsets(-100.0, -30.0, DistanceUnit.MM);
-        pinpoint.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
-        pinpoint.setEncoderDirections(GoBildaPinpointDriver.EncoderDirection.FORWARD,
-                GoBildaPinpointDriver.EncoderDirection.FORWARD);
-        try {
-            pinpoint.resetPosAndIMU();
-            Thread.sleep(500);
-        } catch (Exception e) {
-            e.printStackTrace();
+        if (matchPose != null) {
+            SharedPreferences saved = hardwareMap.appContext.getSharedPreferences(ShooterCalibration.STORE, 0);
+            pollenTurret.configureVelocity(2835, 25, .010,
+                    ShooterCalibration.decode(saved.getString(ShooterCalibration.POLLEN, null)));
+            nectarTurret.configureVelocity(1620 * .7, 10, .025,
+                    ShooterCalibration.decode(saved.getString(ShooterCalibration.NECTAR, null)));
+            for (VoltageSensor sensor : hardwareMap.voltageSensor) {
+                battery = sensor;
+                break;
+            }
+            stopOutputs();
         }
-
-        // set the starting location
-        pinpoint.setPosition(new Pose2D(DistanceUnit.MM, 0, 0, AngleUnit.DEGREES, 0));
+        if (matchPose == null) {
+            configurePinpoint(hardwareMap);
+            pinpoint.resetPosAndIMU();
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            pinpoint.setPosition(new Pose2D(DistanceUnit.MM, 0, 0, AngleUnit.DEGREES, 0));
+        } else {
+            try {
+                configurePinpoint(hardwareMap);
+            } catch (RuntimeException fault) {
+                pinpoint = null;
+                pinpointStatus = fault.toString();
+                matchPose.invalidate("Pinpoint unavailable");
+            }
+        }
 
         limelight = hardwareMap.get(Limelight3A.class, "limelight");
         limelight.setPollRateHz(100);
@@ -110,17 +146,122 @@ public class Robot {
         this.telemetry.setMsTransmissionInterval(50);
     }
 
-    public void update() {
-//        drive.setDrivePowers(0, 0, 0, 0);
+    private void configurePinpoint(HardwareMap map) {
+        pinpoint = map.get(GoBildaPinpointDriver.class, "pinpoint");
+        pinpoint.setOffsets(-100.0, -30.0, DistanceUnit.MM);
+        pinpoint.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
+        pinpoint.setEncoderDirections(GoBildaPinpointDriver.EncoderDirection.FORWARD,
+                GoBildaPinpointDriver.EncoderDirection.FORWARD);
+    }
 
+    /** Legacy modes flush telemetry before their loop. */
+    @Deprecated
+    public void update() {
         pinpoint.update();
         telemetry.update();
         updateDTSeconds = updateTimer.seconds();
         updateTimer.reset();
+    }
 
-//        for (BaseStaticGameElement element : StaticGameElementMappings.elements) {
-//            telemetry.addData(element.getID(), element.getBounds().asString());
-//        }
+    public void updateSensors() {
+        updateDTSeconds = updateTimer.seconds();
+        updateTimer.reset();
+        livePose = null;
+        if (pinpoint == null) return;
+        try {
+            pinpoint.update();
+            GoBildaPinpointDriver.DeviceStatus status = pinpoint.getDeviceStatus();
+            pinpointStatus = status.name();
+            if (status != GoBildaPinpointDriver.DeviceStatus.READY) {
+                matchPose.invalidate(pinpointStatus);
+                return;
+            }
+            Pose2D pose = pinpoint.getPosition();
+            if (MatchPose.valid(pose)) livePose = pose;
+            matchPose.observe(pose, System.currentTimeMillis());
+        } catch (RuntimeException fault) {
+            pinpointStatus = fault.toString();
+            matchPose.invalidate("read failed");
+        }
+    }
+
+    public boolean hasFieldPose() {
+        return matchPose != null && matchPose.trusted() && livePose != null;
+    }
+
+    public void confirmLivePose() {
+        if (livePose != null) matchPose.confirmLive();
+    }
+
+    public void restoreSavedPose() {
+        Pose2D pose = matchPose.candidate(System.currentTimeMillis());
+        if (pose != null) setPos(pose);
+    }
+
+    public void useKnownReference() {
+        Pose2D pose = matchPose.reference();
+        if (pose != null) setPos(pose);
+    }
+
+    public void collect(double duty) {
+        collectorDuty = Range.clip(duty, 0, 1);
+    }
+
+    public void feedNectar(boolean requested) {
+        feedRequested = requested;
+    }
+
+    public void updateControls() {
+        pollenTurret.updateControls(updateDTSeconds);
+        nectarTurret.updateControls(updateDTSeconds);
+        nectarKickerDuty = feedRequested && nectarTurret.isEnabled() ? NECTAR_KICKER_DUTY : 0;
+        sorter.setPollenKickerPower(0);
+        sorter.setNectarKickerPower(nectarKickerDuty);
+        collector.setCenterPower(collectorDuty);
+    }
+
+    private void stopOutputs() {
+        drive.stop();
+        pollenTurret.stop();
+        nectarTurret.stop();
+        feedRequested = false;
+        collectorDuty = nectarKickerDuty = 0;
+        sorter.setPollenKickerPower(0);
+        sorter.setNectarKickerPower(0);
+        collector.setCenterPower(0);
+    }
+
+    public void stop() {
+        stopOutputs();
+        if (hasFieldPose()) matchPose.save(livePose, System.currentTimeMillis());
+        limelight.stop();
+    }
+
+    public void updateTelemetry(String mode) {
+        telemetry.addData("Mode", alliance + " " + mode);
+        telemetry.addData("Localization", matchPose.status());
+        telemetry.addData("Pinpoint", pinpointStatus);
+        if (livePose != null) {
+            telemetry.addData("Live field estimate", String.format(Locale.US, "%.1f, %.1f in, %.1f deg",
+                    livePose.getX(DistanceUnit.INCH), livePose.getY(DistanceUnit.INCH),
+                    livePose.getHeading(AngleUnit.DEGREES)));
+        }
+        if (!hasFieldPose()) {
+            telemetry.addData("Saved pose", matchPose.recoveryLabel(System.currentTimeMillis()));
+            telemetry.addData("Field reference", matchPose.reference() == null
+                    ? "Not configured" : MatchPose.REFERENCE_ALLIANCE_X_IN_Y_IN_DEG);
+        }
+        telemetry.addData("Loop (ms)", updateDTSeconds * 1000);
+        if (battery != null) telemetry.addData("Battery / Voltage (V)", battery.getVoltage());
+        pollenTurret.report(telemetry, "Pollen / ");
+        nectarTurret.report(telemetry, "Nectar / ");
+        telemetry.addData("Graph: 100% speed reference", 1.0);
+        telemetry.addData("Collector / Duty command (0-1)", collectorDuty);
+        telemetry.addData("Pollen / Kicker duty command (0-1)", 0.0);
+        telemetry.addData("Nectar / Kicker duty command (0-1)", nectarKickerDuty);
+        telemetry.update();
+        if (hasFieldPose()) updateDashboard();
+        else telemetry.updateDashboard();
     }
 
     public void updateDashboard() {
@@ -150,7 +291,19 @@ public class Robot {
     }
 
     public void setPos(Pose2D pose) {
-        pinpoint.setPosition(pose);
+        if (matchPose == null) {
+            pinpoint.setPosition(pose);
+            return;
+        }
+        if (pinpoint == null || !"READY".equals(pinpointStatus) || !MatchPose.valid(pose)) return;
+        livePose = null;
+        matchPose.verifyNextRead(pose);
+        resetControllers();
+        try {
+            pinpoint.setPosition(pose);
+        } catch (RuntimeException fault) {
+            matchPose.invalidate("write failed");
+        }
     }
 
     double robotX;
@@ -194,6 +347,11 @@ public class Robot {
             double targetRad,
             boolean debug
     ) {
+        if (matchPose != null && !hasFieldPose()) {
+            drive.stop();
+            resetControllers();
+            return false;
+        }
         Pose2D currentPose = pinpoint.getPosition();
 
         double currentFieldX = currentPose.getX(DistanceUnit.MM);
@@ -252,6 +410,10 @@ public class Robot {
     }
 
     public boolean pathfindTest(double targetX, double targetY) {
+        if (matchPose != null && !hasFieldPose()) {
+            drive.stop();
+            return false;
+        }
         Node goal = new Node(targetX, targetY);
 
         boolean goalChanged = lastPathfindGoal == null ||
