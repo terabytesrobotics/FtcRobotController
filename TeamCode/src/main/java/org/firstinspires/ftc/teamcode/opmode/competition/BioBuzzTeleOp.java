@@ -2,11 +2,10 @@ package org.firstinspires.ftc.teamcode.opmode.competition;
 
 import org.firstinspires.ftc.teamcode.Robot.Alliance;
 import org.firstinspires.ftc.teamcode.drive.DriveSignal;
-import org.firstinspires.ftc.teamcode.subsystem.Turret;
 
 abstract class BioBuzzTeleOp extends BioBuzzOpMode {
     private static final double DEADBAND = .05;
-    private static final double HEADING_STEP_DEG = 5;
+    private boolean shootersEnabled;
     private boolean previousBumper;
 
     BioBuzzTeleOp(Alliance alliance) {
@@ -24,16 +23,15 @@ abstract class BioBuzzTeleOp extends BioBuzzOpMode {
         robot.driveRobotRelative(new DriveSignal(forward, left, ccw));
         recoveryControls(forward == 0 && left == 0 && ccw == 0);
 
-        Turret nectar = robot.nectarTurret;
-        if (gamepad1.right_bumper && !previousBumper) nectar.setEnabled(!nectar.isEnabled());
+        robot.aimAtAllianceHive();
+        if (gamepad1.right_bumper && !previousBumper) shootersEnabled = !shootersEnabled;
         previousBumper = gamepad1.right_bumper;
+        robot.setShootersEnabled(shootersEnabled);
         int speedSteps = (gamepad1.dpadUpWasPressed() ? 1 : 0) - (gamepad1.dpadDownWasPressed() ? 1 : 0);
-        int turnSteps = (gamepad1.dpadLeftWasPressed() ? 1 : 0) - (gamepad1.dpadRightWasPressed() ? 1 : 0);
-        nectar.adjustSpeed(speedSteps);
-        nectar.setHeadingDegrees(gamepad1.b ? 0 : nectar.getHeadingTargetDegrees() + turnSteps * HEADING_STEP_DEG);
+        robot.adjustShooterSpeed(speedSteps);
 
         robot.collect(axis(gamepad1.left_trigger));
-        robot.feedNectar(gamepad1.right_trigger > DEADBAND);
+        robot.feedShooters(gamepad1.right_trigger > DEADBAND);
     }
 
     private static double axis(double value) {

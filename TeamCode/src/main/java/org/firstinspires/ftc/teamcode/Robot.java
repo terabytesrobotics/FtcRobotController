@@ -46,9 +46,12 @@ public class Robot {
     private final MatchPose matchPose;
     private GoBildaPinpointDriver pinpoint;
     private Pose2D livePose;
+    private boolean controlsStarted;
     private String pinpointStatus = "Waiting";
+    private static final double POLLEN_KICKER_DUTY = .70;
     private static final double NECTAR_KICKER_DUTY = .30;
-    private double collectorDuty, nectarKickerDuty;
+    private double collectorDuty, pollenKickerDuty, nectarKickerDuty;
+    private final HiveAim hiveAim = new HiveAim();
     private boolean feedRequested;
     private VoltageSensor battery;
     public Drive drive;
@@ -133,7 +136,6 @@ public class Robot {
             } catch (RuntimeException fault) {
                 pinpoint = null;
                 pinpointStatus = fault.toString();
-                matchPose.invalidate("Pinpoint unavailable");
             }
         }
 
@@ -172,25 +174,20 @@ public class Robot {
             pinpoint.update();
             GoBildaPinpointDriver.DeviceStatus status = pinpoint.getDeviceStatus();
             pinpointStatus = status.name();
-            if (status != GoBildaPinpointDriver.DeviceStatus.READY) {
-                matchPose.invalidate(pinpointStatus);
-                return;
+            if (status == GoBildaPinpointDriver.DeviceStatus.READY) {
+                Pose2D pose = pinpoint.getPosition();
+                if (MatchPose.finite(pose)) livePose = pose;
+                else pinpointStatus = "Non-finite pose";
             }
-            Pose2D pose = pinpoint.getPosition();
-            if (MatchPose.valid(pose)) livePose = pose;
-            matchPose.observe(pose, System.currentTimeMillis());
         } catch (RuntimeException fault) {
             pinpointStatus = fault.toString();
-            matchPose.invalidate("read failed");
         }
+        if (livePose == null) matchPose.resetDelta();
+        else matchPose.observe(livePose, System.currentTimeMillis(), updateDTSeconds);
     }
 
     public boolean hasFieldPose() {
-        return matchPose != null && matchPose.trusted() && livePose != null;
-    }
-
-    public void confirmLivePose() {
-        if (livePose != null) matchPose.confirmLive(livePose, System.currentTimeMillis());
+        return livePose != null;
     }
 
     public void restoreSavedPose() {
@@ -207,15 +204,39 @@ public class Robot {
         collectorDuty = Range.clip(duty, 0, 1);
     }
 
-    public void feedNectar(boolean requested) {
+    public void aimAtAllianceHive() {
+        if (!hasFieldPose()) {
+            telemetry.addData("Hive / Cell", "No pose - holding angles");
+            return;
+        }
+        hiveAim.update(livePose, alliance);
+        pollenTurret.setHeadingDegrees(hiveAim.pollenDegrees());
+        nectarTurret.setHeadingDegrees(hiveAim.nectarDegrees());
+        telemetry.addData("Hive / Cell", alliance + " " + hiveAim.side());
+    }
+
+    public void setShootersEnabled(boolean enabled) {
+        pollenTurret.setEnabled(enabled);
+        nectarTurret.setEnabled(enabled);
+    }
+
+    public void adjustShooterSpeed(int steps) {
+        pollenTurret.adjustSpeed(steps);
+        nectarTurret.adjustSpeed(steps);
+    }
+
+    public void feedShooters(boolean requested) {
         feedRequested = requested;
     }
 
     public void updateControls() {
+        controlsStarted = true;
+        matchPose.checkpoint(livePose, System.currentTimeMillis(), false);
         pollenTurret.updateControls(updateDTSeconds);
         nectarTurret.updateControls(updateDTSeconds);
+        pollenKickerDuty = feedRequested && pollenTurret.isEnabled() ? POLLEN_KICKER_DUTY : 0;
         nectarKickerDuty = feedRequested && nectarTurret.isEnabled() ? NECTAR_KICKER_DUTY : 0;
-        sorter.setPollenKickerPower(0);
+        sorter.setPollenKickerPower(pollenKickerDuty);
         sorter.setNectarKickerPower(nectarKickerDuty);
         collector.setCenterPower(collectorDuty);
     }
@@ -225,7 +246,7 @@ public class Robot {
         pollenTurret.stop();
         nectarTurret.stop();
         feedRequested = false;
-        collectorDuty = nectarKickerDuty = 0;
+        collectorDuty = pollenKickerDuty = nectarKickerDuty = 0;
         sorter.setPollenKickerPower(0);
         sorter.setNectarKickerPower(0);
         collector.setCenterPower(0);
@@ -233,61 +254,64 @@ public class Robot {
 
     public void stop() {
         stopOutputs();
-        if (hasFieldPose()) matchPose.save(livePose, System.currentTimeMillis());
+        if (controlsStarted) matchPose.checkpoint(livePose, System.currentTimeMillis(), true);
         limelight.stop();
     }
 
     public void updateTelemetry(String mode) {
         telemetry.addData("Mode", alliance + " " + mode);
-        telemetry.addData("Localization", matchPose.status());
+        telemetry.addData("Localization", hasFieldPose() ? "Live Pinpoint" : "No current reading");
         telemetry.addData("Pinpoint", pinpointStatus);
         if (livePose != null) {
             telemetry.addData("Live field estimate", String.format(Locale.US, "%.1f, %.1f in, %.1f deg",
                     livePose.getX(DistanceUnit.INCH), livePose.getY(DistanceUnit.INCH),
                     livePose.getHeading(AngleUnit.DEGREES)));
         }
-        if (!hasFieldPose()) {
-            telemetry.addData("Saved pose", matchPose.recoveryLabel(System.currentTimeMillis()));
-            telemetry.addData("Field reference", matchPose.reference() == null
-                    ? "Not configured" : MatchPose.REFERENCE_ALLIANCE_X_IN_Y_IN_DEG);
-        }
+        matchPose.report(telemetry, System.currentTimeMillis());
+        telemetry.addData("Field reference", matchPose.reference() == null
+                ? "Not configured" : MatchPose.REFERENCE_ALLIANCE_X_IN_Y_IN_DEG);
         telemetry.addData("Loop (ms)", updateDTSeconds * 1000);
         if (battery != null) telemetry.addData("Battery / Voltage (V)", battery.getVoltage());
         pollenTurret.report(telemetry, "Pollen / ");
         nectarTurret.report(telemetry, "Nectar / ");
         telemetry.addData("Graph: 100% speed reference", 1.0);
         telemetry.addData("Collector / Duty command (0-1)", collectorDuty);
-        telemetry.addData("Pollen / Kicker duty command (0-1)", 0.0);
+        telemetry.addData("Pollen / Kicker duty command (0-1)", pollenKickerDuty);
         telemetry.addData("Nectar / Kicker duty command (0-1)", nectarKickerDuty);
         telemetry.update();
-        if (hasFieldPose()) updateDashboard();
-        else telemetry.updateDashboard();
+        updateDashboard();
     }
 
     public void updateDashboard() {
-        telemetry.draw(getX(), getY(), getHeadingRad(), cellSamplingMM);
-        telemetry.drawPath(lastAStarPath);
+        if (matchPose == null || hasFieldPose()) {
+            telemetry.draw(getX(), getY(), getHeadingRad(), cellSamplingMM);
+            telemetry.drawPath(lastAStarPath);
+        }
         telemetry.updateDashboard();
     }
 
     public Pose2D getPos() {
-        return pinpoint.getPosition();
+        return matchPose == null ? pinpoint.getPosition() : livePose;
     }
 
     public double getX() {
-        return pinpoint.getPosX(DistanceUnit.MM);
+        if (matchPose == null) return pinpoint.getPosX(DistanceUnit.MM);
+        return hasFieldPose() ? livePose.getX(DistanceUnit.MM) : Double.NaN;
     }
 
     public double getY() {
-        return pinpoint.getPosY(DistanceUnit.MM);
+        if (matchPose == null) return pinpoint.getPosY(DistanceUnit.MM);
+        return hasFieldPose() ? livePose.getY(DistanceUnit.MM) : Double.NaN;
     }
 
     public double getHeadingDeg() {
-        return pinpoint.getHeading(AngleUnit.DEGREES);
+        if (matchPose == null) return pinpoint.getHeading(AngleUnit.DEGREES);
+        return hasFieldPose() ? livePose.getHeading(AngleUnit.DEGREES) : Double.NaN;
     }
 
     public double getHeadingRad() {
-        return pinpoint.getHeading(AngleUnit.RADIANS);
+        if (matchPose == null) return pinpoint.getHeading(AngleUnit.RADIANS);
+        return hasFieldPose() ? livePose.getHeading(AngleUnit.RADIANS) : Double.NaN;
     }
 
     public void setPos(Pose2D pose) {
@@ -295,14 +319,16 @@ public class Robot {
             pinpoint.setPosition(pose);
             return;
         }
-        if (pinpoint == null || !"READY".equals(pinpointStatus) || !MatchPose.valid(pose)) return;
+        if (pinpoint == null || !MatchPose.finite(pose)
+                || pinpoint.getDeviceStatus() != GoBildaPinpointDriver.DeviceStatus.READY) return;
         livePose = null;
-        matchPose.verifyNextRead(pose);
+        matchPose.resetDelta();
         resetControllers();
         try {
             pinpoint.setPosition(pose);
+            pinpointStatus = "Pose written; awaiting live reading";
         } catch (RuntimeException fault) {
-            matchPose.invalidate("write failed");
+            pinpointStatus = "Write failed: " + fault;
         }
     }
 
@@ -352,7 +378,7 @@ public class Robot {
             resetControllers();
             return false;
         }
-        Pose2D currentPose = pinpoint.getPosition();
+        Pose2D currentPose = getPos();
 
         double currentFieldX = currentPose.getX(DistanceUnit.MM);
         double currentFieldY = currentPose.getY(DistanceUnit.MM);

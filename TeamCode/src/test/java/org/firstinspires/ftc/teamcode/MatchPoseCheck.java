@@ -2,11 +2,14 @@ package org.firstinspires.ftc.teamcode;
 
 import android.content.SharedPreferences;
 
+import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 
 import java.lang.reflect.Proxy;
+import java.util.HashMap;
+import java.util.Map;
 
 // Standalone JVM check: real SDK poses, in-memory stand-in for Android's preferences.
 public final class MatchPoseCheck {
@@ -30,36 +33,46 @@ public final class MatchPoseCheck {
                     }
                 });
         MatchPose auto = new MatchPose(store, "RED");
-        auto.observe(pose(0, 0), 1000);
-        assert !auto.trusted() && stored.isEmpty();
-        auto.confirmLive(pose(0, 0), 1000);
-        auto.observe(pose(600, 179), 2000);
+        Map<String, Object> report = new HashMap<>();
+        Telemetry telemetry = (Telemetry) Proxy.newProxyInstance(MatchPoseCheck.class.getClassLoader(),
+                new Class<?>[]{Telemetry.class}, (proxy, method, values) -> {
+                    report.put((String) values[0], values[1]);
+                    return null;
+                });
+        auto.checkpoint(pose(600, 179), 2000, true);
         MatchPose tele = new MatchPose(store, "RED");
-        tele.observe(pose(750, 160), 3000);
-        assert !tele.trusted();
-        assert tele.candidate(3000).getX(DistanceUnit.MM) == 600;
-        assert new MatchPose(store, "BLUE").candidate(3000) == null;
+        tele.observe(pose(854, -179), 10000, .02);
+        tele.report(telemetry, 10000);
+        assert "8.0 s | 10.0 in | +2.0 deg".equals(report.get("Localization / Handoff"));
+        assert tele.candidate(10000).getX(DistanceUnit.MM) == 600;
+        assert new MatchPose(store, "BLUE").candidate(10000) == null;
         assert tele.candidate(1999) == null && tele.candidate(152001) == null;
-        tele.verifyNextRead(tele.candidate(3000));
-        tele.observe(pose(0, 0), 3100);
-        assert !tele.trusted();
-        tele.verifyNextRead(tele.candidate(3200));
-        tele.observe(pose(601, -179), 3200);
-        assert tele.trusted();
+
+        // A startling but finite sample remains usable. The previous mode's recovery point stays frozen.
+        Pose2D jump = pose(2400, 179);
+        assert MatchPose.finite(jump);
+        tele.observe(jump, 10020, .02);
+        tele.checkpoint(jump, 10020, false);
+        tele.report(telemetry, 10020);
+        assert report.get("Localization / Last warning").toString().contains("Outside field");
+        assert (double) report.get("Localization / Translation speed (in/s)") > 120;
+        assert (double) report.get("Localization / Heading delta (deg)") == -2;
+        assert "8.0 s | 10.0 in | +2.0 deg".equals(report.get("Localization / Handoff"));
+        assert tele.candidate(10020).getX(DistanceUnit.MM) == 600;
+        assert new MatchPose(store, "RED").candidate(10020).getX(DistanceUnit.MM) == 2400;
+
         String good = stored;
-        tele.observe(pose(Double.NaN, 0), 4300);
-        assert !tele.trusted() && good.equals(stored);
-        tele.observe(pose(600, 0), 4400);
-        assert !tele.trusted();
-        tele.confirmLive(pose(600, 0), 4400);
-        good = stored;
-        tele.observe(pose(0, 0), 4410);
-        assert !tele.trusted() && good.equals(stored);
-        tele.confirmLive(pose(600, 0), 4500);
-        good = stored;
-        tele.invalidate("sensor fault");
-        tele.save(pose(0, 0), 5100);
-        assert !tele.trusted() && good.equals(stored);
+        assert !MatchPose.finite(pose(Double.NaN, 0));
+        assert !MatchPose.finite(pose(Double.POSITIVE_INFINITY, 0));
+        tele.checkpoint(null, 12000, true);
+        tele.checkpoint(pose(Double.NaN, 0), 12000, true);
+        assert good.equals(stored);
+        tele.resetDelta();
+        tele.observe(pose(800, 10), 12100, .02);
+        tele.report(telemetry, 12100);
+        assert (double) report.get("Localization / Position delta (in)") == 0;
+        tele.checkpoint(pose(800, 10), 12100, true);
+        assert new MatchPose(store, "RED").candidate(12100).getX(DistanceUnit.MM) == 800;
         stored = "RED,5000,NaN,0,0";
         assert new MatchPose(store, "RED").candidate(5100) == null;
         stored = "RED,5000,bad,0,0";

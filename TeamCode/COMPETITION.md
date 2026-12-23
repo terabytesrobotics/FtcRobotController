@@ -7,47 +7,63 @@ use the same robot-relative controls, not mirrored sticks. Alliance scopes pose 
 ## Gamepad 1
 
 - Left stick: translate. Right stick X: yaw. No drive-enable bumper.
-- Left trigger: proportional center collector. RB: toggle nectar flywheel.
-- Right trigger: feed nectar while held and enabled (no at-speed interlock).
-- D-pad up/down: +/-10 gearbox RPM from 1134. Left/right: +/-5 degrees
-  of turret command, limited to +/-15. B centers. Pollen and its feeder stay off.
+- Left trigger: proportional center collector. RB: toggle both flywheels together.
+- Right trigger: feed both while held and enabled (pollen 70%, nectar 30%).
+  No automatic firing or speed, aim or tilt interlock. Verify the selected CELL is up before feeding.
+- D-pad up/down: adjust both speeds (pollen 25 gearbox RPM from 2835,
+  nectar 10 from 1134). No manual turret steering.
 - Gamepad 2 is unused. Use the separate tuning modes for calibration and gains.
+
+## Automatic heading in TeleOp
+
+Both turrets track even with flywheels off. Positive field X selects audience,
+negative X selects non-audience. At X=0 keep the last side (initially audience).
+Alliance selects the HIVE, independent of robot Y. Check the field origin first.
+HiveAim Dashboard offsets are inches forward/left from Pinpoint's robot origin:
+pollen (-4, 0), nectar (+4, 0), provisional. Both assume 0 degrees faces forward.
+Compare required vs commanded headings: turn the chassis if either exceeds +/-15
+degrees. With no live reading or an undefined bearing, hold the last command.
 
 ## Field pose handoff
 
 The competition constructor configures Pinpoint without resetting it. Legacy modes
 still reset the device: **don't initialize a debug mode between Auto and TeleOp**.
-READY does not prove the origin. Check the live estimate every INIT, including
-after Auto. Untrusted localization blocks field navigation, not manual driving.
+TeleOp uses the live Pinpoint reading immediately, without confirmation. The
+first healthy reading is compared with the previous run's recent same-alliance
+snapshot. Handoff time, distance and signed heading difference are diagnostics,
+not corrections. Check the live estimate at INIT; READY alone cannot establish
+where the robot was physically placed.
+
+An Auto routine can pass a measured field F Pose2D to BioBuzzAuto to seed
+Pinpoint once during INIT. Neither stationary Auto assumes a start pose yet.
+Use the measured reference below until those poses are known.
 
 While stationary with neutral sticks in INIT or active TeleOp, hold LB first,
 then press exactly one button:
 
-- A accepts the displayed live pose without writing Pinpoint. Prefer this if
-  the robot moved between modes and the live pose reflects that movement.
-- X writes the saved pose. Use only if the robot is still at that exact pose.
-  Only the last trusted snapshot, same alliance, at most 150 s old is eligible.
+- X writes the incoming snapshot. Use only if the robot is still at that exact
+  pose. It must match the alliance and be at most 150 s old. The displayed
+  recovery point stays fixed even as this run saves new checkpoints.
 - Y writes a known physical reference. First set MatchPose in Dashboard:
   REFERENCE_ALLIANCE_X_IN_Y_IN_DEG = RED,xIn,yIn,headingDeg (or BLUE).
   Use measured field F values, not a robot-relative displacement. Default is blank.
 
-Check for TRACKING. A device fault, invalid sample, implausible jump, or failed
-readback requires renewed confirmation. The jump check is a heuristic, not an
-absolute position fix. There is no automatic vision correction. Same-alliance
-snapshots can still belong to a previous match; never confirm based on age alone.
-Preferences are updated once per second while trusted and on Stop; disk writes
-are asynchronous, so sudden power loss can lose the newest sample.
+Check the live reading after a write. Unexpected speed and out-of-field positions
+are reported, not rejected. Missing, non-ready or non-finite samples suspend
+field navigation only until the next healthy sample. No vision correction.
+Snapshots can belong to a previous match. Preferences update once per second
+while running and on Stop, not during INIT. Disk writes are asynchronous.
 
 ## Bench acceptance (not yet hardware verified)
 
 1. With the drivetrain secured and launchers empty, guarded and rated, verify
    no motion from AUTO. At a measured nonzero reference, use LB then Y in INIT.
    Verify the pose, start, stop, and initialize same-color TELEOP without moving.
-2. Compare live and saved poses before pressing anything. Confirm live with LB+A.
+2. Compare live and saved poses and check the handoff deltas without pressing anything.
    Repeat with a known displacement between modes. Do not restore the old point.
 3. Check opposite alliance, expiry, and app restart. Confirm that no stale
    snapshot is applied automatically. Check X readback while stationary at the saved pose.
-4. Verify manual drive with untrusted pose, stop behavior, and turret sign/travel
+4. Verify manual drive without a Pinpoint reading, stop behavior, and turret sign/travel
    before testing the flywheel. Compare recovery against TurretPIDControl at equal RPM.
 
 Host regression check: compile src/test/java/.../MatchPoseCheck.java against

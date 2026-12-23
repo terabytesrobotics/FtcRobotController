@@ -23,6 +23,7 @@ public class Turret {
     private boolean enabled;
     private boolean headingRequested;
     private double targetRpm, rpmStep, headingDeg;
+    private double requestedHeadingDeg;
     private double measuredRpm, correction, feedforward, command;
 
     public void configureVelocity(double rpm, double step, double kP, ShooterCalibration curve) {
@@ -47,8 +48,14 @@ public class Turret {
     }
 
     public void setHeadingDegrees(double degrees) {
+        if (!Double.isFinite(degrees)) return;
         headingRequested = true;
-        headingDeg = Range.clip(degrees, -HEADING_LIMIT_DEG, HEADING_LIMIT_DEG);
+        requestedHeadingDeg = degrees;
+        headingDeg = limitedHeading(degrees);
+    }
+
+    public static double limitedHeading(double degrees) {
+        return Range.clip(degrees, -HEADING_LIMIT_DEG, HEADING_LIMIT_DEG);
     }
 
     public double getHeadingTargetDegrees() { return headingDeg; }
@@ -71,7 +78,10 @@ public class Turret {
     public void report(DashboardTelemetryWrapper telemetry, String label) {
         telemetry.addData(label + "Shooter", (enabled ? "On" : "Off")
                 + (calibration == null ? " | fallback" : " | calibrated"));
-        if (headingRequested) telemetry.addData(label + "Commanded heading (deg)", headingDeg);
+        if (headingRequested) {
+            telemetry.addData(label + "Required heading (deg)", requestedHeadingDeg);
+            telemetry.addData(label + "Commanded heading (deg)", headingDeg);
+        }
         telemetry.reportShooterSpeed(label, this, targetRpm, measuredRpm, command);
         telemetry.addData(label + "Feedforward duty (0-1)", feedforward);
         telemetry.addData(label + "P correction (duty)", correction);

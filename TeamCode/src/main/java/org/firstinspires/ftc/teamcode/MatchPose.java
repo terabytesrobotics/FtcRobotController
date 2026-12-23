@@ -4,159 +4,134 @@ import android.content.SharedPreferences;
 
 import com.acmerobotics.dashboard.config.Config;
 
+import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 
 import java.util.Locale;
 
-// Field F only. READY means that Pinpoint can report odometry, not that its origin is known.
+// Pinpoint owns the live field pose. This class records it and compares OpMode boundaries.
 @Config
 public final class MatchPose {
-    // Optional known physical reference, in F. Empty until measured by the team.
     public static String REFERENCE_ALLIANCE_X_IN_Y_IN_DEG = "";
     private static final String KEY = "last-field-pose-v1";
     private static final long MAX_AGE_MS = 150_000;
     private static final long SAVE_PERIOD_MS = 1000;
-    private static final double FIELD_LIMIT_MM = 72 * 25.4;
-    // Conservative discontinuity checks, not an estimate of robot performance.
-    private static final double MAX_MM_PER_SEC = 6000;
-    private static final double MAX_DEG_PER_SEC = 1080;
-    private static final double POSITION_TOLERANCE_MM = 25;
-    private static final double HEADING_TOLERANCE_DEG = 3;
+    private static final double FIELD_LIMIT_IN = 72;
+    private static final double WARN_IN_PER_SEC = 120;
+    private static final double WARN_DEG_PER_SEC = 540;
     private final SharedPreferences store;
     private final String alliance;
-    private long savedAt;
-    private Pose2D saved;
-    private Pose2D pending;
+    // Freeze the incoming snapshot so this run's checkpoints cannot erase the handoff comparison.
+    private Pose2D incoming;
+    private long incomingAt, lastSave;
     private Pose2D previous;
-    private long previousAt;
-    private boolean trusted;
-    private String status = "UNTRUSTED";
+    private String handoff = "No recent same-alliance pose";
+    private boolean firstRead = true;
+    private double distanceIn, turnDeg, speedInSec, turnDegSec;
+    private String warning = "None";
 
     MatchPose(SharedPreferences store, String alliance) {
         this.store = store;
         this.alliance = alliance;
-        String data = store.getString(KEY, "");
-        String[] fields = data.split(",", -1);
+        String[] fields = store.getString(KEY, "").split(",", -1);
         if (fields.length != 5 || !alliance.equals(fields[0])) return;
         try {
-            savedAt = Long.parseLong(fields[1]);
-            double x = Double.parseDouble(fields[2]);
-            double y = Double.parseDouble(fields[3]);
-            double heading = Double.parseDouble(fields[4]);
-            if (valid(x, y, heading)) {
-                saved = new Pose2D(DistanceUnit.MM, x, y, AngleUnit.DEGREES, heading);
-            }
+            incomingAt = Long.parseLong(fields[1]);
+            incoming = parsePose(fields, 2, DistanceUnit.MM);
         } catch (NumberFormatException ignored) {
-            // A malformed snapshot must never become a recovery candidate.
+            // Malformed timestamps are not recovery candidates.
         }
     }
 
-    static boolean valid(double xMm, double yMm, double headingDeg) {
-        return Math.abs(xMm) <= FIELD_LIMIT_MM && Math.abs(yMm) <= FIELD_LIMIT_MM
-                && Math.abs(headingDeg) <= 180;
+    private static Pose2D parsePose(String[] fields, int start, DistanceUnit unit) {
+        try {
+            double x = Double.parseDouble(fields[start]);
+            double y = Double.parseDouble(fields[start + 1]);
+            double h = Double.parseDouble(fields[start + 2]);
+            if (Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(h))
+                return new Pose2D(unit, x, y, AngleUnit.DEGREES, h);
+        } catch (NumberFormatException ignored) {
+            // Incomplete Dashboard entries or damaged snapshots.
+        }
+        return null;
     }
 
-    static boolean valid(Pose2D pose) {
-        return valid(pose.getX(DistanceUnit.MM), pose.getY(DistanceUnit.MM),
-                pose.getHeading(AngleUnit.DEGREES));
+    static boolean finite(Pose2D pose) {
+        return pose != null && Double.isFinite(pose.getX(DistanceUnit.MM))
+                && Double.isFinite(pose.getY(DistanceUnit.MM))
+                && Double.isFinite(pose.getHeading(AngleUnit.DEGREES));
     }
 
     Pose2D candidate(long now) {
-        return savedAt > 0 && now >= savedAt && now - savedAt <= MAX_AGE_MS ? saved : null;
+        return incomingAt > 0 && now >= incomingAt && now - incomingAt <= MAX_AGE_MS ? incoming : null;
     }
 
     Pose2D reference() {
         String[] fields = REFERENCE_ALLIANCE_X_IN_Y_IN_DEG.split(",", -1);
         if (fields.length != 4 || !alliance.equalsIgnoreCase(fields[0].trim())) return null;
-        try {
-            double x = Double.parseDouble(fields[1]) * 25.4;
-            double y = Double.parseDouble(fields[2]) * 25.4;
-            double heading = Double.parseDouble(fields[3]);
-            if (valid(x, y, heading)) return new Pose2D(DistanceUnit.MM, x, y, AngleUnit.DEGREES, heading);
-        } catch (NumberFormatException ignored) {
-            // A partially edited Dashboard value is not a valid reference.
-        }
-        return null;
+        Pose2D pose = parsePose(fields, 1, DistanceUnit.INCH);
+        return pose != null && !outsideField(pose) ? pose : null;
     }
 
-    void invalidate(String reason) {
-        pending = null;
+    private static boolean outsideField(Pose2D pose) {
+        return Math.abs(pose.getX(DistanceUnit.INCH)) > FIELD_LIMIT_IN
+                || Math.abs(pose.getY(DistanceUnit.INCH)) > FIELD_LIMIT_IN;
+    }
+
+    private static double distance(Pose2D a, Pose2D b) {
+        return Math.hypot(a.getX(DistanceUnit.INCH) - b.getX(DistanceUnit.INCH),
+                a.getY(DistanceUnit.INCH) - b.getY(DistanceUnit.INCH));
+    }
+
+    private static double turn(Pose2D a, Pose2D b) {
+        return AngleUnit.normalizeDegrees(a.getHeading(AngleUnit.DEGREES) - b.getHeading(AngleUnit.DEGREES));
+    }
+
+    void resetDelta() {
         previous = null;
-        trusted = false;
-        status = "UNTRUSTED: " + reason;
     }
 
-    void confirmLive(Pose2D live, long now) {
-        if (!valid(live)) return;
-        pending = null;
-        trusted = true;
-        status = "TRACKING: live confirmed";
-        previous = live;
-        previousAt = now;
-        save(live, now);
-    }
-
-    void verifyNextRead(Pose2D requested) {
-        trusted = false;
-        previous = null;
-        pending = requested;
-        status = "Verifying Pinpoint write";
-    }
-
-    void observe(Pose2D live, long now) {
-        double x = live.getX(DistanceUnit.MM);
-        double y = live.getY(DistanceUnit.MM);
-        double heading = live.getHeading(AngleUnit.DEGREES);
-        if (!valid(x, y, heading)) {
-            invalidate("invalid pose");
-            return;
-        }
-        Pose2D expected = pending != null ? pending : previous;
-        if (expected != null) {
-            double dt = pending != null ? 0 : Math.max(0, now - previousAt) / 1000.0;
-            double errorMm = Math.hypot(x - expected.getX(DistanceUnit.MM), y - expected.getY(DistanceUnit.MM));
-            double errorDeg = AngleUnit.normalizeDegrees(heading - expected.getHeading(AngleUnit.DEGREES));
-            if (errorMm > POSITION_TOLERANCE_MM + dt * MAX_MM_PER_SEC
-                    || Math.abs(errorDeg) > HEADING_TOLERANCE_DEG + dt * MAX_DEG_PER_SEC) {
-                invalidate(pending != null ? "pose write not verified" : "pose jump");
-                return;
+    void observe(Pose2D live, long now, double dt) {
+        if (firstRead) {
+            firstRead = false;
+            if (candidate(now) != null) {
+                handoff = String.format(Locale.US, "%.1f s | %.1f in | %+.1f deg",
+                        (now - incomingAt) / 1000.0, distance(live, incoming), turn(live, incoming));
             }
         }
-        if (pending != null) {
-            pending = null;
-            trusted = true;
-            status = "TRACKING: pose verified";
-            save(live, now);
-        }
-        if (!trusted) return;
+        distanceIn = previous == null ? 0 : distance(live, previous);
+        turnDeg = previous == null ? 0 : turn(live, previous);
+        speedInSec = dt > 0 ? distanceIn / dt : 0;
+        turnDegSec = dt > 0 ? turnDeg / dt : 0;
         previous = live;
-        previousAt = now;
-        if (saved == null || now < savedAt || now - savedAt >= SAVE_PERIOD_MS) {
-            save(live, now);
+        // Diagnostic only. Keep the last anomaly visible even after a single bad-looking sample.
+        if (outsideField(live) || speedInSec > WARN_IN_PER_SEC || Math.abs(turnDegSec) > WARN_DEG_PER_SEC) {
+            warning = String.format(Locale.US, "%s%.1f in/s, %+.1f deg/s",
+                    outsideField(live) ? "Outside field | " : "", speedInSec, turnDegSec);
         }
     }
 
-    void save(Pose2D pose, long now) {
-        if (!trusted) return;
-        double x = pose.getX(DistanceUnit.MM);
-        double y = pose.getY(DistanceUnit.MM);
-        double h = pose.getHeading(AngleUnit.DEGREES);
-        if (!valid(x, y, h)) return;
-        saved = pose;
-        savedAt = now;
-        // One coherent value, immediately available in-process and persisted asynchronously.
-        store.edit().putString(KEY, alliance + "," + now + "," + x + "," + y + "," + h).apply();
+    void checkpoint(Pose2D live, long now, boolean force) {
+        if (!finite(live) || (!force && now >= lastSave && now - lastSave < SAVE_PERIOD_MS)) return;
+        lastSave = now;
+        store.edit().putString(KEY, alliance + "," + now + "," + live.getX(DistanceUnit.MM)
+                + "," + live.getY(DistanceUnit.MM) + "," + live.getHeading(AngleUnit.DEGREES)).apply();
     }
 
-    boolean trusted() { return trusted; }
-    String status() { return status; }
-
-    String recoveryLabel(long now) {
-        if (candidate(now) == null) return "Unavailable";
-        return String.format(Locale.US, "%.1f, %.1f in, %.1f deg (%d s old)",
-                saved.getX(DistanceUnit.INCH), saved.getY(DistanceUnit.INCH),
-                saved.getHeading(AngleUnit.DEGREES), (now - savedAt) / 1000);
+    void report(Telemetry telemetry, long now) {
+        telemetry.addData("Localization / Handoff", handoff);
+        telemetry.addData("Localization / Last warning", warning);
+        if (previous != null) {
+            telemetry.addData("Localization / Position delta (in)", distanceIn);
+            telemetry.addData("Localization / Heading delta (deg)", turnDeg);
+            telemetry.addData("Localization / Translation speed (in/s)", speedInSec);
+            telemetry.addData("Localization / Angular velocity (deg/s)", turnDegSec);
+        }
+        telemetry.addData("Saved pose", candidate(now) == null ? "Unavailable" :
+                String.format(Locale.US, "%.1f, %.1f in, %.1f deg (%d s old)",
+                        incoming.getX(DistanceUnit.INCH), incoming.getY(DistanceUnit.INCH),
+                        incoming.getHeading(AngleUnit.DEGREES), (now - incomingAt) / 1000));
     }
 }
