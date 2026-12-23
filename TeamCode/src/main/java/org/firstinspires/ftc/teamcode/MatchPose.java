@@ -19,11 +19,18 @@ public final class MatchPose {
     private static final long MAX_AGE_MS = 150_000;
     private static final long SAVE_PERIOD_MS = 1000;
     private static final double FIELD_LIMIT_MM = 72 * 25.4;
+    // Conservative discontinuity checks, not an estimate of robot performance.
+    private static final double MAX_MM_PER_SEC = 6000;
+    private static final double MAX_DEG_PER_SEC = 1080;
+    private static final double POSITION_TOLERANCE_MM = 25;
+    private static final double HEADING_TOLERANCE_DEG = 3;
     private final SharedPreferences store;
     private final String alliance;
     private long savedAt;
     private Pose2D saved;
     private Pose2D pending;
+    private Pose2D previous;
+    private long previousAt;
     private boolean trusted;
     private String status = "UNTRUSTED";
 
@@ -76,18 +83,24 @@ public final class MatchPose {
 
     void invalidate(String reason) {
         pending = null;
+        previous = null;
         trusted = false;
         status = "UNTRUSTED: " + reason;
     }
 
-    void confirmLive() {
+    void confirmLive(Pose2D live, long now) {
+        if (!valid(live)) return;
         pending = null;
         trusted = true;
         status = "TRACKING: live confirmed";
+        previous = live;
+        previousAt = now;
+        save(live, now);
     }
 
     void verifyNextRead(Pose2D requested) {
         trusted = false;
+        previous = null;
         pending = requested;
         status = "Verifying Pinpoint write";
     }
@@ -100,18 +113,27 @@ public final class MatchPose {
             invalidate("invalid pose");
             return;
         }
-        if (pending != null) {
-            double errorMm = Math.hypot(x - pending.getX(DistanceUnit.MM), y - pending.getY(DistanceUnit.MM));
-            double errorDeg = AngleUnit.normalizeDegrees(heading - pending.getHeading(AngleUnit.DEGREES));
-            pending = null;
-            if (errorMm > 25 || Math.abs(errorDeg) > 3) {
-                invalidate("pose write not verified");
+        Pose2D expected = pending != null ? pending : previous;
+        if (expected != null) {
+            double dt = pending != null ? 0 : Math.max(0, now - previousAt) / 1000.0;
+            double errorMm = Math.hypot(x - expected.getX(DistanceUnit.MM), y - expected.getY(DistanceUnit.MM));
+            double errorDeg = AngleUnit.normalizeDegrees(heading - expected.getHeading(AngleUnit.DEGREES));
+            if (errorMm > POSITION_TOLERANCE_MM + dt * MAX_MM_PER_SEC
+                    || Math.abs(errorDeg) > HEADING_TOLERANCE_DEG + dt * MAX_DEG_PER_SEC) {
+                invalidate(pending != null ? "pose write not verified" : "pose jump");
                 return;
             }
+        }
+        if (pending != null) {
+            pending = null;
             trusted = true;
             status = "TRACKING: pose verified";
+            save(live, now);
         }
-        if (trusted && (saved == null || now < savedAt || now - savedAt >= SAVE_PERIOD_MS)) {
+        if (!trusted) return;
+        previous = live;
+        previousAt = now;
+        if (saved == null || now < savedAt || now - savedAt >= SAVE_PERIOD_MS) {
             save(live, now);
         }
     }

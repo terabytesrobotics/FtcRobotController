@@ -190,7 +190,7 @@ public class Robot {
     }
 
     public void confirmLivePose() {
-        if (livePose != null) matchPose.confirmLive();
+        if (livePose != null) matchPose.confirmLive(livePose, System.currentTimeMillis());
     }
 
     public void restoreSavedPose() {
