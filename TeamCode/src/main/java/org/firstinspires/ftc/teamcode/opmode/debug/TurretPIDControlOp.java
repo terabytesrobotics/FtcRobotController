@@ -1,5 +1,7 @@
 package org.firstinspires.ftc.teamcode.opmode.debug;
 
+import android.content.SharedPreferences;
+
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
@@ -7,6 +9,7 @@ import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.teamcode.Robot;
 import org.firstinspires.ftc.teamcode.drive.DriveSignal;
+import org.firstinspires.ftc.teamcode.subsystem.ShooterCalibration;
 import org.firstinspires.ftc.teamcode.subsystem.Turret;
 import org.firstinspires.ftc.teamcode.util.PIDController;
 
@@ -15,11 +18,13 @@ import java.util.Locale;
 @com.qualcomm.robotcore.eventloop.opmode.TeleOp(name = "TurretPIDControl", group = "Debug")
 public class TurretPIDControlOp extends OpMode {
     Robot robot;
-    // Gearbox RPM target and step, duty per RPM, holding duty. Both wheels start at 2835 RPM.
+    // Gearbox RPM target and step, duty per RPM, fallback holding duty.
     private final ShooterControl pollen = new ShooterControl(2835.0, 25.0, .010, .65);
     private final ShooterControl nectar = new ShooterControl(1620 * 0.7, 10.0, .025, .65);
     private static final double DUTY_STEP = 0.05;
-    private static final double DRIVE_DEADBAND = 0.05;
+    private static final double INPUT_DEADBAND = 0.05;
+    private static final double TURRET_LIMIT_DEG = 15.0;
+    private static final double TURRET_RATE_DEG_PER_SEC = 30.0;
     // goBILDA 5203-2402-0003 at 12 V. Reference only, not a continuous current limit.
     private static final double STALL_CURRENT_AMPS_12V = 9.2;
     private static final long CURRENT_SAMPLE_NS = 50_000_000L;
@@ -38,22 +43,32 @@ public class TurretPIDControlOp extends OpMode {
         final double rpmStep;
         double currentAmps;
         double targetRpm;
-        double holdDuty;
+        final double fallbackDuty;
+        ShooterCalibration calibration;
+        double dutyTrim;
         double kickerDutySetting;
+        double headingDeg; // Relative to robot forward, positive counterclockwise.
         boolean enabled;
         boolean kickerEnabled;
 
         ShooterControl(double targetRpm, double rpmStep, double kP, double holdDuty) {
             this.targetRpm = targetRpm;
             this.rpmStep = rpmStep;
-            this.holdDuty = holdDuty;
+            this.fallbackDuty = holdDuty;
             controller = new PIDController(kP, 0.0, 0.0);
+        }
+
+        double baseDuty() {
+            return calibration == null ? fallbackDuty : calibration.dutyForRpm(targetRpm);
         }
     }
 
     @Override
     public void init() {
         robot = new Robot(hardwareMap, telemetry);
+        SharedPreferences saved = hardwareMap.appContext.getSharedPreferences(ShooterCalibration.STORE, 0);
+        pollen.calibration = ShooterCalibration.decode(saved.getString(ShooterCalibration.POLLEN, null));
+        nectar.calibration = ShooterCalibration.decode(saved.getString(ShooterCalibration.NECTAR, null));
         for (VoltageSensor sensor : hardwareMap.voltageSensor) {
             batterySensor = sensor;
             break;
@@ -63,12 +78,12 @@ public class TurretPIDControlOp extends OpMode {
     @Override
     public void loop() {
         robot.update();
-        updateShooterControls(gamepad1, pollen);
-        updateShooterControls(gamepad2, nectar);
+        double controllerDt = Range.clip(robot.updateDTSeconds, 1e-4, .1);
+        updateShooterControls(gamepad1, pollen, controllerDt);
+        updateShooterControls(gamepad2, nectar, controllerDt);
         if (gamepad2.aWasPressed()) collectorEnabled = !collectorEnabled;
         updateDrive();
 
-        double controllerDt = Range.clip(robot.updateDTSeconds, 1e-4, .1);
         updateShooter(robot.pollenTurret, pollen, controllerDt, "Pollen / ");
         updateShooter(robot.nectarTurret, nectar, controllerDt, "Nectar / ");
         applyAuxiliaryOutputs();
@@ -118,28 +133,30 @@ public class TurretPIDControlOp extends OpMode {
         } else {
             shooter.controller.reset();
         }
-        double feedforwardDuty = shooterActive ? shooter.holdDuty : 0.0;
+        double holdDuty = adjustDuty(shooter.baseDuty(), shooter.dutyTrim);
+        double feedforwardDuty = shooterActive ? holdDuty : 0.0;
         double commandedPower = Range.clip(feedforwardDuty + pidPower, 0.0, 1.0);
         turret.setShooterPower(commandedPower);
+        turret.rotateTo(shooter.headingDeg, null);
+        robot.telemetry.addData(label + "Commanded heading (deg)", shooter.headingDeg);
 
-        double speedRatio = hasSetpoint ? currentRpm / shooter.targetRpm : 0.0;
-        robot.telemetry.addData(label + "Graph: velocity / setpoint (0-1)",
-                Range.clip(speedRatio, 0.0, 1.0));
-        robot.telemetry.addData(label + "Graph: motor duty command (0-1)", commandedPower);
-        robot.telemetry.addData(label + "Velocity / setpoint (unclipped)", speedRatio);
-        robot.telemetry.addData(label + "Flywheel surface target (ft/s)",
-                turret.flywheelSurfaceFeetPerSecond(shooter.targetRpm));
-        robot.telemetry.addData(label + "Flywheel surface estimate (ft/s)",
-                turret.flywheelSurfaceFeetPerSecond(currentRpm));
+        robot.telemetry.reportShooterSpeed(label, turret, shooter.targetRpm, currentRpm, commandedPower);
         // Dashboard graphs values that start with a number. Keep settings as readable text.
         robot.telemetry.addData(label + "Shooter", String.format(Locale.US,
-                "%s | kP %.5g duty/RPM | hold %.0f%% | step %.3f ft/s",
-                shooter.enabled ? "On" : "Off", shooter.controller.kP, shooter.holdDuty * 100,
+                "%s | kP %.5g duty/RPM | %s %.1f%% (trim %+.0f%%) | step %.3f ft/s",
+                shooter.enabled ? "On" : "Off", shooter.controller.kP,
+                shooter.calibration == null ? "fallback" : "calibrated", holdDuty * 100, shooter.dutyTrim * 100,
                 turret.flywheelSurfaceFeetPerSecond(shooter.rpmStep)));
+        robot.telemetry.addData(label + "Feedforward duty (0-1)", feedforwardDuty);
         robot.telemetry.addData(label + "P correction (duty)", pidPower);
     }
 
-    private void updateShooterControls(Gamepad gamepad, ShooterControl shooter) {
+    private void updateShooterControls(Gamepad gamepad, ShooterControl shooter, double dt) {
+        double turn = applyDeadband(gamepad.left_trigger - gamepad.right_trigger);
+        shooter.headingDeg = gamepad.b ? 0.0 : Range.clip(
+                shooter.headingDeg + turn * TURRET_RATE_DEG_PER_SEC * dt,
+                -TURRET_LIMIT_DEG, TURRET_LIMIT_DEG);
+
         if (gamepad.yWasPressed()) shooter.enabled = !shooter.enabled;
         if (gamepad.xWasPressed()) shooter.kickerEnabled = !shooter.kickerEnabled;
 
@@ -152,7 +169,10 @@ public class TurretPIDControlOp extends OpMode {
             collectorPercent = Range.clip(collectorPercent + 5 * vertical, 0, 100);
         } else if (gamepad.left_bumper) {
             shooter.kickerDutySetting = adjustDuty(shooter.kickerDutySetting, horizontal * DUTY_STEP);
-            shooter.holdDuty = adjustDuty(shooter.holdDuty, vertical * DUTY_STEP);
+            if (vertical != 0) {
+                double base = shooter.baseDuty();
+                shooter.dutyTrim = adjustDuty(base + shooter.dutyTrim, vertical * DUTY_STEP) - base;
+            }
         } else {
             shooter.targetRpm = Math.max(0.0, shooter.targetRpm + horizontal * shooter.rpmStep);
             shooter.controller.kP *= Math.pow(1.1, vertical);
@@ -166,8 +186,6 @@ public class TurretPIDControlOp extends OpMode {
         robot.sorter.setPollenKickerPower(pollenKickerDuty);
         robot.sorter.setNectarKickerPower(nectarKickerDuty);
         robot.collector.setCenterPower(collectorDuty);
-        robot.pollenTurret.rotateTo(0.0, null);
-        robot.nectarTurret.rotateTo(0.0, null);
 
         robot.telemetry.addData("Pollen / Kicker", dutyStatus(pollen.kickerEnabled, pollen.kickerDutySetting));
         robot.telemetry.addData("Pollen / Kicker duty command (0-1)", pollenKickerDuty);
@@ -198,7 +216,7 @@ public class TurretPIDControlOp extends OpMode {
     }
 
     private static double applyDeadband(double value) {
-        return Math.abs(value) < DRIVE_DEADBAND ? 0.0 : value;
+        return Math.abs(value) < INPUT_DEADBAND ? 0.0 : value;
     }
 
     @Override

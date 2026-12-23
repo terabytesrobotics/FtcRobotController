@@ -8,6 +8,7 @@ import org.firstinspires.ftc.teamcode.subsystem.TestSubsystem;
 
 @com.qualcomm.robotcore.eventloop.opmode.TeleOp(name = "TeleOp", group = "Starter Bot")
 public class TeleOp extends OpMode {
+    private static final boolean POLLEN_FLYWHEEL_ENABLED = false;
     Robot robot;
     final double DEADBAND = 0.05;
     double rotation = 0;
@@ -56,11 +57,12 @@ public class TeleOp extends OpMode {
 
 //        double shootPower = applyDeadband(gamepad1.left_trigger);
         double ballMMPS = robot.pollenTurret.getMMPerSecond(robot.getX(), robot.getY());
-        double tSpeed = robot.pollenTurret.getMotorRPMForSpeed(ballMMPS);
-        double shootPower = robot.pollenTurret.getPowerForSpeed(tSpeed);
+        double pollenBallMMPS = POLLEN_FLYWHEEL_ENABLED ? ballMMPS : 0.0;
+        double pollenPower = robot.pollenTurret.getPowerForSpeed(pollenBallMMPS);
+        double nectarPower = robot.nectarTurret.getPowerForSpeed(ballMMPS);
 
-//        robot.pollenTurret.setShooterPower(shootPower);
-        robot.nectarTurret.setShooterPower(shootPower);
+        robot.pollenTurret.setShooterPower(pollenPower);
+        robot.nectarTurret.setShooterPower(nectarPower);
         if (power != 0) {
             robot.sorter.setNectarKickerPower(.3);
             robot.sorter.setPollenKickerPower(.7);
@@ -79,6 +81,14 @@ public class TeleOp extends OpMode {
         robot.nectarTurret.rotateTo(rotation, robot.telemetry);
 
 //        robot.pollenTurret.rotateTo(r, robot.telemetry);
+        double pollenTargetRpm = robot.pollenTurret.getMotorRPMForSpeed(pollenBallMMPS);
+        double nectarTargetRpm = robot.nectarTurret.getMotorRPMForSpeed(ballMMPS);
+        robot.telemetry.reportShooterSpeed("Pollen / ", robot.pollenTurret, pollenTargetRpm,
+                robot.pollenTurret.getShooterRPM(), pollenPower);
+        robot.telemetry.reportShooterSpeed("Nectar / ", robot.nectarTurret, nectarTargetRpm,
+                robot.nectarTurret.getShooterRPM(), nectarPower);
+        robot.telemetry.addData("Graph: 100% speed reference", 1.0);
+        robot.updateDashboard();
     }
 
     private double applyDeadband(double value) {

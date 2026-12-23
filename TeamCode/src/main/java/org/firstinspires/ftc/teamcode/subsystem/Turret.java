@@ -72,12 +72,15 @@ public class Turret {
     }
 
     public double getMMPerSecond(double x, double y) {
-//        double distance = Math.sqrt(Math.pow(xT - x, 2) + Math.pow(yT - y, 2));
         double distance = Math.hypot(xT - x, yT - y);
+        double gravityMMPS2 = Constants.GRAVITY * 1000.0;
+        double thetaRad = Math.toRadians(THETA);
+        double heightDifference = zT - z0;
+        double denominator = 2 * Math.pow(Math.cos(thetaRad), 2)
+                * (Math.tan(thetaRad) * distance - heightDifference);
 
-        double v = Math.sqrt((Constants.GRAVITY * Math.pow(distance, 2)) / (2 * Math.pow(Math.cos(Math.toRadians(THETA)), 2) * (Math.tan(Math.toRadians(THETA)) * distance - (zT - z0))));
-
-        return v * 1000.0;
+        if (distance <= 0 || denominator <= 0) return 0.0;
+        return Math.sqrt(gravityMMPS2 * distance * distance / denominator);
     }
 
     public double getMotorRPMForSpeed(double vBall) {

@@ -4,9 +4,11 @@ import com.acmerobotics.dashboard.FtcDashboard;
 import com.acmerobotics.dashboard.canvas.Canvas;
 import com.acmerobotics.dashboard.telemetry.MultipleTelemetry;
 import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
+import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.teamcode.element.StaticGameElementMappings;
+import org.firstinspires.ftc.teamcode.subsystem.Turret;
 import org.firstinspires.ftc.teamcode.util.data.Node;
 
 import java.util.List;
@@ -24,6 +26,17 @@ public class DashboardTelemetryWrapper extends MultipleTelemetry {
     public Item addData(String s, Object o) {
         packet.put(s, o);
         return super.addData(s, o);
+    }
+
+    // Both OpModes compare measured and commanded gearbox-output RPM before the chain.
+    public void reportShooterSpeed(String label, Turret turret, double targetRpm,
+                                   double currentRpm, double commandedPower) {
+        double speedRatio = targetRpm > 0.0 ? currentRpm / targetRpm : 0.0;
+        addData(label + "Graph: velocity / setpoint (0-1)", Range.clip(speedRatio, 0.0, 1.0));
+        addData(label + "Graph: motor duty command (0-1)", commandedPower);
+        addData(label + "Velocity / setpoint (unclipped)", speedRatio);
+        addData(label + "Flywheel surface target (ft/s)", turret.flywheelSurfaceFeetPerSecond(targetRpm));
+        addData(label + "Flywheel surface estimate (ft/s)", turret.flywheelSurfaceFeetPerSecond(currentRpm));
     }
 
     public void draw(double currentX, double currentY, double currentHeading, double cellSize) {
