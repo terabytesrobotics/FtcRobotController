@@ -55,15 +55,17 @@ public final class PracticeCheck {
             if (!Double.isFinite(log.fit(a.wheel).predict(a.rangeIn))) continue;
             var learned=ShotAdvisor.choose(log.snapshot(),targets);
             assert !learned.supportedRange;
+            var before=log.fit(a.wheel).estimate(a.rangeIn,shot.measuredFps);
             log.label(i,Shot.Outcome.FAILURE,Shot.Note.LOW,true);
-            assert !Double.isFinite(log.fit(a.wheel).predict(a.rangeIn));
-            var retry=ShotAdvisor.choose(log.snapshot(),targets);
-            assert retry.wheel==a.wheel && retry.rangeIn==a.rangeIn && retry.speedFps==a.speedFps;
-            assert retry.makes==4 && retry.trials==5;
-            System.out.println("Adaptive: first supported range after "+log.size()+" controlled makes; correction reopened "+retry.rangeIn+" in / "+retry.speedFps+" ft/s");
+            var after=log.fit(a.wheel).estimate(a.rangeIn,shot.measuredFps);
+            assert after.probability<before.probability && after.makes==before.makes-1;
+            assert after.attempts==before.attempts;
+            log.label(i,Shot.Outcome.SUCCESS,Shot.Note.SETTLED,true);
+            assert log.fit(a.wheel).estimate(a.rangeIn,shot.measuredFps).probability==before.probability;
+            System.out.println("Adaptive: first supported range after "+log.size()+" controlled makes; correction and undo passed");
             return;
         }
-        throw new AssertionError("Never reached an adjacent band");
+        throw new AssertionError("Never reached a supported band");
     }
 
     public static void main(String[] args) throws Exception {
@@ -97,10 +99,12 @@ public final class PracticeCheck {
             assert abs(s.aimErrorDeg-(s.commandedDeg-s.requiredDeg))<1e-8;
             if (abs(s.aimErrorDeg)>3) limited++;
             assert s.trace.length==46 && s.trace[0][0]==-200 && s.trace[45][0]==700;
-            assert s.trace[9][1]==s.measuredFps && s.trace[10][0]==0;
+            assert s.trace[pollen ? 8 : 9][1]==s.measuredFps && s.trace[10][0]==0;
+            if (pollen) assert s.trace[9][1]<s.measuredFps;
             assert s.trace[10][1]<s.measuredFps && s.trace[45][1]>s.trace[10][1];
             assert abs(s.trace[45][1]-s.targetFps)<.03*s.targetFps;
-            assert s.targetRpm>0 && s.targetRpm<(pollen?6000:1620);
+            assert s.targetRpm>0 && s.targetRpm<6000;
+            assert abs(s.targetRpm*PI*96/304.8/60-s.targetFps)<1e-8;
             if (s.aimDepthIn==0) center++;
             if (!s.upConfirmed) unconfirmed++;
             depths.add(s.aimDepthIn);
@@ -113,7 +117,7 @@ public final class PracticeCheck {
         for (int count:counts) assert count>400 && count<900;
         assert limited>50 && center>3500 && center<4500 && unconfirmed>50;
         assert depths.size()==4 && headings.size()>=10 && speeds.size()>=12 && cues.size()>=12;
-        assert minRange<28 && maxRange>65;
+        assert minRange>=20 && minRange<21 && maxRange>75 && maxRange<=80;
         System.out.printf("5000 random shots: wheel x quadrant %s, %.1f-%.1f in, %.1f-%.1f ft/s, %d heading bins, %d cues%n",
                 java.util.Arrays.toString(counts), minRange,maxRange,minSpeed,maxSpeed,headings.size(),cues.size());
         for (int i=0;i<50;i++) {

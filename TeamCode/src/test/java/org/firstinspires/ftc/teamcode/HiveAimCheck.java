@@ -17,27 +17,39 @@ public final class HiveAimCheck {
         double fieldAngle = Math.toDegrees(Math.atan2(cellY - pivotY, Math.copySign(20, x) - pivotX));
         double expected = AngleUnit.normalizeDegrees(fieldAngle - heading);
         assert Math.abs(expected - bearing) < 1e-6;
-        assert Math.abs(Turret.limitedHeading(bearing) - Math.max(-15, Math.min(15, expected))) < 1e-6;
+        double command = Math.max(-60, Math.min(60, expected));
+        assert Math.abs(Turret.limitedHeading(bearing) - command) < 1e-6;
+        assert Math.abs(Turret.servoPositionForHeading(bearing) - (0.5 - command / (350 * 1.16))) < 1e-6;
     }
 
     public static void main(String[] args) {
+        assert Turret.servoPositionForHeading(0) == 0.5;
+        assert Turret.servoPositionForHeading(45) < Turret.servoPositionForHeading(30);
+        assert Turret.servoPositionForHeading(-45) > Turret.servoPositionForHeading(-30);
+        assert Turret.servoPositionForHeading(60) < Turret.servoPositionForHeading(45);
+        assert Turret.servoPositionForHeading(-60) > Turret.servoPositionForHeading(-45);
+        assert Turret.servoPositionForHeading(90) == Turret.servoPositionForHeading(60);
+        assert Turret.servoPositionForHeading(-90) == Turret.servoPositionForHeading(-60);
         HiveAim aim = new HiveAim();
         for (Robot.Alliance alliance : Robot.Alliance.values()) {
-            double cellY = alliance == Robot.Alliance.RED ? -13.25 : 13.25;
+            double cellY = alliance == Robot.Alliance.RED ? -12 : 12;
             for (double x : new double[]{48, -48}) {
                 for (double heading : new double[]{0, 90, -90, 180, 37, -179}) {
                     aim.update(pose(x, 10, heading), alliance);
-                    check(aim.pollenDegrees(), x, heading, -4, cellY);
-                    check(aim.nectarDegrees(), x, heading, 4, cellY);
+                    check(aim.pollenDegrees(), x, heading, 4, cellY);
+                    check(aim.nectarDegrees(), x, heading, -4, cellY);
                 }
             }
         }
         aim.update(pose(0, 0, 0), Robot.Alliance.BLUE);
         assert aim.side().equals("Non-audience");
-        aim.update(pose(1, 13.25, 0), Robot.Alliance.BLUE);
+        aim.update(pose(1, 12, 0), Robot.Alliance.BLUE);
         assert Math.abs(aim.pollenDegrees()) < 1e-6 && Math.abs(aim.nectarDegrees()) < 1e-6;
-        aim.update(pose(16, 13.25, 0), Robot.Alliance.BLUE);
-        assert Double.isNaN(aim.nectarDegrees());
+        aim.update(pose(16, 12, 0), Robot.Alliance.BLUE);
+        assert Double.isNaN(aim.pollenDegrees());
+        aim.update(pose(57,-11,180), Robot.Alliance.RED);
+        assert Math.abs(aim.rangeIn(true)-Math.hypot(33,1))<1e-6;
+        assert Math.abs(aim.rangeIn(false)-Math.hypot(41,1))<1e-6;
         System.out.println("Hive aim checks passed");
     }
 }

@@ -23,6 +23,8 @@ import org.firstinspires.ftc.teamcode.drive.WheelPowers;
 import org.firstinspires.ftc.teamcode.element.StaticGameElementMappings;
 import org.firstinspires.ftc.teamcode.subsystem.Collector;
 import org.firstinspires.ftc.teamcode.subsystem.Drive;
+import org.firstinspires.ftc.teamcode.subsystem.NectarVelocity;
+import org.firstinspires.ftc.teamcode.subsystem.PollenVelocity;
 import org.firstinspires.ftc.teamcode.subsystem.ShooterCalibration;
 import org.firstinspires.ftc.teamcode.subsystem.Sorter;
 import org.firstinspires.ftc.teamcode.subsystem.Turret;
@@ -110,15 +112,15 @@ public class Robot {
         pollenTurret = new Turret(hardwareMap, "pollenRot", "pollenShooter",
                 6000.0, 28.0, 10.0 / 10.0);
         nectarTurret = new Turret(hardwareMap, "nectarRot", "nectarShooter",
-                1620.0, 103.8, 20.0 / 8.0);
+                6000.0, 28.0, 10.0 / 10.0);
         nectarTurret.setShooterDirection(DcMotorSimple.Direction.REVERSE);
         sorter = new Sorter(hardwareMap);
         if (matchPose != null) {
             SharedPreferences saved = hardwareMap.appContext.getSharedPreferences(ShooterCalibration.STORE, 0);
-            pollenTurret.configureVelocity(2835, 25, .010,
-                    ShooterCalibration.decode(saved.getString(ShooterCalibration.POLLEN, null)));
-            nectarTurret.configureVelocity(1620 * .7, 10, .025,
-                    ShooterCalibration.decode(saved.getString(ShooterCalibration.NECTAR, null)));
+            pollenTurret.configureVelocity(new PollenVelocity(
+                    ShooterCalibration.decode(saved.getString(ShooterCalibration.POLLEN, null)), this::batteryVolts));
+            nectarTurret.configureVelocity(new NectarVelocity(
+                    ShooterCalibration.decode(saved.getString(ShooterCalibration.NECTAR, null))));
             for (VoltageSensor sensor : hardwareMap.voltageSensor) {
                 battery = sensor;
                 break;
@@ -172,8 +174,8 @@ public class Robot {
         pinpoint = map.get(GoBildaPinpointDriver.class, "pinpoint");
         pinpoint.setOffsets(-100.0, -30.0, DistanceUnit.MM);
         pinpoint.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
-        pinpoint.setEncoderDirections(GoBildaPinpointDriver.EncoderDirection.FORWARD,
-                GoBildaPinpointDriver.EncoderDirection.FORWARD);
+        pinpoint.setEncoderDirections(GoBildaPinpointDriver.EncoderDirection.REVERSED,
+                GoBildaPinpointDriver.EncoderDirection.REVERSED);
     }
 
     /** Legacy modes flush telemetry before their loop. */
@@ -186,6 +188,7 @@ public class Robot {
     }
 
     public void updateSensors() {
+        voltageRead = false;
         updateDTSeconds = updateTimer.seconds();
         updateTimer.reset();
         livePose = null;
@@ -209,6 +212,12 @@ public class Robot {
     public boolean hasFieldPose() {
         return livePose != null;
     }
+
+    public String pinpointStatus() { return pinpointStatus; }
+
+    // Both encoder registers are in the SDK's default Pinpoint bulk update.
+    public int podXTicks() { return pinpoint.getEncoderX(); }
+    public int podYTicks() { return pinpoint.getEncoderY(); }
 
     public void restoreSavedPose() {
         Pose2D pose = matchPose.candidate(System.currentTimeMillis());
@@ -250,7 +259,26 @@ public class Robot {
 
     public HiveAim hiveAim() { return hiveAim; }
 
-    public double batteryVolts() { return battery == null ? Double.NaN : battery.getVoltage(); }
+    private double lastVolts = Double.NaN;
+    private long voltageNanos;
+    private boolean voltageRead;
+
+    // One Hub transaction per sensor loop, shared by pollen control, telemetry and shot capture.
+    public double batteryVolts() {
+        if (voltageRead) return lastVolts;
+        voltageRead = true;
+        try {
+            lastVolts = battery == null ? Double.NaN : battery.getVoltage();
+            if (!Double.isFinite(lastVolts) || lastVolts <= 0) lastVolts = Double.NaN;
+        } catch (RuntimeException unavailable) {
+            lastVolts = Double.NaN;
+        }
+        voltageNanos = System.nanoTime();
+        return lastVolts;
+    }
+
+    public double lastBatteryVolts() { return lastVolts; }
+    public long voltageNanos() { return voltageNanos; }
 
     public double kickerDuty(boolean pollen) { return pollen ? pollenKickerDuty : nectarKickerDuty; }
 
@@ -276,16 +304,22 @@ public class Robot {
 
     // Training exercises the same mechanisms without checkpointing a practice pose for a match.
     public void updateMechanisms() {
+        updateMechanisms(false);
+    }
+
+    // Manual Shot Lab can transport pieces even with both flywheels off.
+    public void updateMechanisms(boolean runBothKickers) {
         pollenTurret.updateControls(updateDTSeconds);
         nectarTurret.updateControls(updateDTSeconds);
-        pollenKickerDuty = feedRequested && pollenTurret.isEnabled() ? POLLEN_KICKER_DUTY : 0;
-        nectarKickerDuty = feedRequested && nectarTurret.isEnabled() ? NECTAR_KICKER_DUTY : 0;
+        pollenKickerDuty = (runBothKickers || (feedRequested && pollenTurret.isEnabled())) ? POLLEN_KICKER_DUTY : 0;
+        nectarKickerDuty = (runBothKickers || (feedRequested && nectarTurret.isEnabled())) ? NECTAR_KICKER_DUTY : 0;
         sorter.setPollenKickerPower(pollenKickerDuty);
         sorter.setNectarKickerPower(nectarKickerDuty);
         collector.setCenterPower(collectorDuty);
     }
 
-    private void stopOutputs() {
+    // Training can interlock all powered outputs without ending localization or the camera session.
+    public void stopOutputs() {
         drive.stop();
         pollenTurret.stop();
         nectarTurret.stop();
@@ -316,7 +350,8 @@ public class Robot {
         telemetry.addData("Field reference", matchPose.reference() == null
                 ? "Not configured" : MatchPose.REFERENCE_ALLIANCE_X_IN_Y_IN_DEG);
         telemetry.addData("Loop (ms)", updateDTSeconds * 1000);
-        if (battery != null) telemetry.addData("Battery / Voltage (V)", battery.getVoltage());
+        if (Double.isFinite(batteryVolts())) telemetry.addData("Battery / Voltage (V)", lastVolts);
+        else telemetry.addData("Battery / Voltage", "Unavailable - no compensation");
         pollenTurret.report(telemetry, "Pollen / ");
         nectarTurret.report(telemetry, "Nectar / ");
         telemetry.addData("Graph: 100% speed reference", 1.0);
@@ -360,20 +395,27 @@ public class Robot {
     }
 
     public void setPos(Pose2D pose) {
+        trySetPos(pose);
+    }
+
+    // A successful write still requires a fresh Pinpoint readback.
+    public boolean trySetPos(Pose2D pose) {
         if (matchPose == null) {
             pinpoint.setPosition(pose);
-            return;
+            return true;
         }
         if (pinpoint == null || !MatchPose.finite(pose)
-                || pinpoint.getDeviceStatus() != GoBildaPinpointDriver.DeviceStatus.READY) return;
+                || pinpoint.getDeviceStatus() != GoBildaPinpointDriver.DeviceStatus.READY) return false;
         livePose = null;
         matchPose.resetDelta();
         resetControllers();
         try {
             pinpoint.setPosition(pose);
             pinpointStatus = "Pose written; awaiting live reading";
+            return true;
         } catch (RuntimeException fault) {
             pinpointStatus = "Write failed: " + fault;
+            return false;
         }
     }
 

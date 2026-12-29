@@ -22,10 +22,11 @@ public class Drive {
         backLeft = hardwareMap.get(DcMotorEx.class, BACK_LEFT_NAME);
         backRight = hardwareMap.get(DcMotorEx.class, BACK_RIGHT_NAME);
 
-        frontLeft.setDirection(DcMotor.Direction.REVERSE);
-        backLeft.setDirection(DcMotor.Direction.REVERSE);
-        frontRight.setDirection(DcMotor.Direction.FORWARD);
-        backRight.setDirection(DcMotor.Direction.FORWARD);
+        // Positive logical wheel power must roll this chassis toward robot +X.
+        frontLeft.setDirection(DcMotor.Direction.FORWARD);
+        backLeft.setDirection(DcMotor.Direction.FORWARD);
+        frontRight.setDirection(DcMotor.Direction.REVERSE);
+        backRight.setDirection(DcMotor.Direction.REVERSE);
 
         configureMotor(frontLeft);
         configureMotor(frontRight);

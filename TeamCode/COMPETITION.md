@@ -10,8 +10,8 @@ use the same robot-relative controls, not mirrored sticks. Alliance scopes pose 
 - Left trigger: proportional center collector. RB: toggle both flywheels together.
 - Right trigger: feed both while held and enabled (pollen 70%, nectar 30%).
   No automatic firing or speed, aim or tilt interlock. Verify the selected CELL is up before feeding.
-- D-pad up/down: adjust both fallback speeds (pollen 25 gearbox RPM from 2835,
-  nectar 10 from 1134). No manual turret steering. When Speed source is
+- D-pad up/down: adjust both fallback speeds (25 gearbox RPM from 2835
+  on each 1:1 shooter). No manual turret steering. When Speed source is
   **Shot band**, the [Shot Lab](SHOT_LAB.md) estimate takes precedence for
   that wheel. No exploration offsets in competition. Verify the fallback too.
 - Gamepad 2 is unused. Use the separate tuning modes for calibration and gains.
@@ -21,10 +21,13 @@ use the same robot-relative controls, not mirrored sticks. Alliance scopes pose 
 Both turrets track even with flywheels off. Positive field X selects audience,
 negative X selects non-audience. At X=0 keep the last side (initially audience).
 Alliance selects the HIVE, independent of robot Y. Check the field origin first.
+ShotGeometry mirrors the measured red audience target (+20, -12) inches.
 HiveAim Dashboard offsets are inches forward/left from Pinpoint's robot origin:
-pollen (-4, 0), nectar (+4, 0), provisional. Both assume 0 degrees faces forward.
-Compare required vs commanded headings: turn the chassis if either exceeds +/-15
-degrees. With no live reading or an undefined bearing, hold the last command.
+pollen (+4, 0), nectar (-4, 0), provisional. Both assume 0 degrees faces forward.
+Compare required vs commanded headings: turn the chassis if either required
+heading exceeds +/-60 degrees. Positive (CCW) yaw commands a servo position
+below 0.5. Verify clearance on both mounts before using the expanded travel.
+With no live reading or an undefined bearing, hold the last command.
 
 ## Field pose handoff
 

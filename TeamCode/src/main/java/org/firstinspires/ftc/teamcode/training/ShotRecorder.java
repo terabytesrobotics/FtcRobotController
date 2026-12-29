@@ -9,65 +9,118 @@ import java.io.IOException;
 import java.util.ArrayDeque;
 
 public final class ShotRecorder {
-    private final ShotDetector detector = new ShotDetector();
+    private final ShotDetector detector;
     private final Shot.Wheel wheel;
     private final ArrayDeque<double[]> recent = new ArrayDeque<>();
     private final ArrayDeque<Shot> pending = new ArrayDeque<>();
     private final ArrayDeque<Long> events = new ArrayDeque<>();
-    private double previousRpm, previousDuty;
-    private Shot feedStart;
-    private boolean wasFeeding;
-    private long released, lastRecord = -1000;
+    private double steadyDuty, amps = Double.NaN;
+    private static final int EARLY_MS = 300, LATE_MS = 150;
+    private long continuousSince = -1, previousMs = -1;
+    private double previousTarget;
+    private FlightRecorder diagnostics;
 
-    public ShotRecorder(Shot.Wheel wheel) { this.wheel = wheel; }
+    public void setDiagnostics(FlightRecorder diagnostics) { this.diagnostics = diagnostics; }
 
-    // A short feed with no visible dip still gets one reviewable, unconfirmed row.
-    public Shot sample(Robot robot, double trimDeg, boolean up, boolean mark) {
+    public double currentAmps() { return amps; }
+
+    public ShotRecorder(Shot.Wheel wheel) {
+        this(wheel, false);
+    }
+
+    public ShotRecorder(Shot.Wheel wheel, boolean allowOffSpeed) {
+        this.wheel = wheel;
+        detector = new ShotDetector(wheel, allowOffSpeed);
+    }
+
+    // Record coast-down with outputs already off; don't interpret braking as another shot.
+    public boolean coast(Turret turret, ShotLog log) throws IOException {
+        if (events.isEmpty()) return false;
+        observe(System.nanoTime()/1_000_000, turret.flywheelSurfaceFeetPerSecond(turret.getShooterRPM()),
+                turret.getShooterCurrentAmps());
+        finishTraces(log, false);
+        return !events.isEmpty();
+    }
+
+    public Shot sample(Robot robot, double trimDeg, boolean up) {
         boolean pollen = wheel == Shot.Wheel.POLLEN;
         Turret turret = pollen ? robot.pollenTurret : robot.nectarTurret;
         double rpm = turret.measuredRPM();
-        boolean feeding = robot.kickerDuty(pollen) > 0;
         long ms = System.nanoTime() / 1_000_000;
-        observe(ms, turret.flywheelSurfaceFeetPerSecond(rpm));
-        boolean hit = detector.sample(ms, turret.isEnabled(), feeding, turret.targetRPM(), rpm);
-        Shot result = null;
-        if (feeding && !wasFeeding) {
-            if (feedStart != null) result = flush();
-            feedStart = capture(robot, turret, trimDeg, up, "FEED_ONLY", rpm, turret.commandedDuty());
+        boolean enabled = turret.isEnabled();
+        double target = turret.targetRPM();
+        amps = enabled || !events.isEmpty() ? turret.getShooterCurrentAmps() : Double.NaN;
+        double fps = turret.flywheelSurfaceFeetPerSecond(rpm);
+        if (pollen) observePollen(ms, enabled, target, rpm, fps, amps);
+        else observe(ms, fps, amps);
+        boolean hit = detector.sample(ms, enabled, target, rpm, amps);
+        if (diagnostics != null)
+            diagnostics.detectorSample(ms, robot.updateDTSeconds * 1000, wheel, enabled, target, rpm,
+                    amps, turret.commandedDuty(), robot.kickerDuty(pollen), detector, hit);
+        if (!hit) {
+            if (detector.preDipMs() == ms) steadyDuty = turret.commandedDuty();
+            return null;
         }
-        if ((hit || (mark && turret.isEnabled())) && ms - lastRecord >= 250 && result == null) {
-            lastRecord = ms;
-            feedStart = null;
-            result = capture(robot, turret, trimDeg, up, hit ? "DIP" : "MANUAL",
-                    hit ? previousRpm : rpm, hit ? previousDuty : turret.commandedDuty());
+        Shot result = capture(robot, turret, trimDeg, up);
+        if (pollen) {
+            savePollenSpeeds(result, ms, turret.flywheelSurfaceFeetPerSecond(1));
         }
-        if (!feeding && wasFeeding) released = ms;
-        if (result == null && !feeding && ms - released > ShotDetector.FEED_TAIL_MS) result = flush();
-        wasFeeding = feeding;
-        previousRpm = rpm;
-        previousDuty = turret.commandedDuty();
-        if (result != null && !"FEED_ONLY".equals(result.source)) beginTrace(result, ms);
+        beginTrace(result, ms);
         return result;
     }
 
     // Keep overlap between successive shots. Gaps are not interpolated.
-    void observe(long ms, double fps) {
-        if (Double.isFinite(fps)) recent.add(new double[]{ms,fps});
-        long oldest = (events.isEmpty() ? ms : events.peek()) - 200;
+    void observe(long ms, double fps, double currentA) {
+        recent.add(new double[]{ms, fps, currentA});
+        long oldest = (events.isEmpty() ? ms : events.peek()) - (wheel == Shot.Wheel.POLLEN ? EARLY_MS : 200);
         while (!recent.isEmpty() && (recent.peek()[0] < oldest || recent.size()>512)) recent.remove();
     }
 
-    private double[][] window(long event) {
+    void observePollen(long ms, boolean enabled, double target, double rpm, double fps, double amps) {
+        if (!enabled || !Double.isFinite(rpm) || !Double.isFinite(target) || target <= 0)
+            continuousSince = -1;
+        else if (continuousSince < 0 || target != previousTarget || ms <= previousMs || ms - previousMs > 100)
+            continuousSince = ms;
+        previousTarget = target;
+        previousMs = ms;
+        observe(ms, fps, amps);
+    }
+
+    void savePollenSpeeds(Shot s, long ms, double fpsPerRpm) {
+        s.preDipRpm = s.measuredRpm;
+        s.preDipFps = s.measuredFps;
+        long start = continuousSince;
+        continuousSince = -1; // A rapid follow-up must not average across this shot.
+        if ("RPM_DIP_OFF_SPEED".equals(s.source)) return;
+        if (start < 0 || ms - start < EARLY_MS) return;
+        double sum = 0;
+        int count = 0;
+        for (double[] sample : recent) {
+            double age = ms - sample[0];
+            if (age < LATE_MS || age > EARLY_MS) continue;
+            double fps = sample[1];
+            if (!Double.isFinite(fps) || Math.abs(fps - s.targetFps) > .04 * s.targetFps) return;
+            sum += fps;
+            count++;
+        }
+        if (count < 3) return;
+        s.measuredFps = s.steadyFps = sum / count;
+        s.measuredRpm = s.steadyRpm = s.steadyFps / fpsPerRpm;
+    }
+
+    private double[][] window(long event, int channel) {
         java.util.List<double[]> samples = new java.util.ArrayList<>();
         for (double[] p : recent) {
             double dt=p[0]-event;
-            if (dt>=-200 && dt<=700) samples.add(new double[]{dt,p[1]});
+            if (dt >= (wheel == Shot.Wheel.POLLEN ? -EARLY_MS : -200) && dt<=700 && Double.isFinite(p[channel]))
+                samples.add(new double[]{dt,p[channel]});
         }
         return samples.toArray(new double[0][]);
     }
 
     void beginTrace(Shot shot, long ms) {
-        shot.trace = window(ms);
+        shot.trace = window(ms, 1);
+        shot.currentTrace = window(ms, 2);
         events.add(ms);
         pending.add(shot);
     }
@@ -76,23 +129,17 @@ public final class ShotRecorder {
         long ms = System.nanoTime()/1_000_000;
         while (!events.isEmpty() && (stopping || ms-events.peek()>=700)) {
             long event=events.remove();
-            log.finishTrace(pending.remove().id,window(event));
+            log.finishTrace(pending.remove().id, window(event, 1), window(event, 2));
         }
     }
 
-    public Shot flush() {
-        Shot pending = feedStart;
-        feedStart = null;
-        return pending;
-    }
-
-    private Shot capture(Robot robot, Turret turret, double trim, boolean up, String source,
-                         double rpm, double duty) {
+    private Shot capture(Robot robot, Turret turret, double trim, boolean up) {
         boolean pollen = wheel == Shot.Wheel.POLLEN;
         Shot s = Shot.create();
         s.timeMs = System.currentTimeMillis();
         s.wheel = wheel;
-        s.source = source;
+        boolean offSpeed = "HIT_OFF_SPEED".equals(detector.decision);
+        s.source = offSpeed ? "RPM_DIP_OFF_SPEED" : pollen ? "RPM_DIP" : "RPM_CURRENT";
         s.alliance = robot.alliance.name();
         s.pollenCommandDeg = robot.pollenTurret.headingCommandOrNull();
         s.nectarCommandDeg = robot.nectarTurret.headingCommandOrNull();
@@ -108,6 +155,8 @@ public final class ShotRecorder {
         if (robot.hasFieldPose()) {
             HiveAim aim = robot.hiveAim();
             s.cell = aim.side();
+            s.cellXIn = "Audience".equals(s.cell) ? HiveAim.CELL_X_IN : -HiveAim.CELL_X_IN;
+            s.cellYIn = robot.alliance == Robot.Alliance.RED ? -HiveAim.CELL_Y_IN : HiveAim.CELL_Y_IN;
             s.xIn = robot.getPos().getX(DistanceUnit.INCH);
             s.yIn = robot.getPos().getY(DistanceUnit.INCH);
             s.headingDeg = robot.getHeadingDeg();
@@ -122,13 +171,13 @@ public final class ShotRecorder {
         s.targetFps = turret.flywheelSurfaceFeetPerSecond(s.targetRpm);
         s.following = turret.usingLearnedSpeed();
         if (s.following) s.explorationFps = turret.explorationFps();
-        s.measuredRpm = finite(rpm);
-        s.measuredFps = finite(turret.flywheelSurfaceFeetPerSecond(rpm));
+        s.measuredRpm = detector.preDipRpm();
+        s.measuredFps = finite(turret.flywheelSurfaceFeetPerSecond(s.measuredRpm));
         s.impactRpm = finite(turret.measuredRPM());
-        s.duty = duty;
+        s.duty = offSpeed ? turret.commandedDuty() : steadyDuty;
         s.kickerDuty = robot.kickerDuty(pollen);
         s.volts = finite(robot.batteryVolts());
-        s.amps = finite(turret.getShooterCurrentAmps());
+        s.amps = finite(amps);
         s.loopMs = robot.updateDTSeconds * 1000;
         return s;
     }

@@ -8,10 +8,10 @@ import org.firstinspires.ftc.teamcode.training.ShotLog;
 import java.io.IOException;
 import java.util.Random;
 import static java.lang.Math.*;
+import static org.firstinspires.ftc.teamcode.training.ShotGeometry.*;
 
 final class Practice {
     private final Random random;
-    private static final double POLLEN_FORWARD = -4, NECTAR_FORWARD = 4;
     private static final String[] MISSES = {
         "Hit the side and fell out", "Landed short", "Went long", "Wide left",
         "Wide right", "Went high", "Went low", "Bounced back out"
@@ -51,7 +51,8 @@ final class Practice {
         // Sample the release, then back out the chassis center. Keep room for the body.
         do {
             // Repeat a useful range often enough to accumulate evidence across approaches.
-            s.rangeIn = starter ? between(40,44) : random.nextDouble()<.35 ? between(39.1,44.9) : between(26,72);
+            s.rangeIn = starter ? between(41.8,42.2) : random.nextDouble()<.35 ? between(39.1,44.9)
+                    : between(ShotCurve.MIN_RANGE_IN,ShotCurve.MAX_RANGE_IN);
             double approach = toRadians(starter ? (red?-1:1)*between(20,60) : between(-67,67));
             double rx = center.x() + (audience ? 1 : -1)*s.rangeIn*cos(approach);
             double ry = center.y() + s.rangeIn*sin(approach);
@@ -71,22 +72,25 @@ final class Practice {
     }
 
     private void trace(Shot s) {
-        // Script a load and recovery, not a motor model. Run the real relative drop detector.
-        ShotDetector detector = new ShotDetector();
+        // Script both channels for the detector; these are not physical current measurements.
+        ShotDetector detector = new ShotDetector(s.wheel);
         double loss = between(.14,.31);
         double decay = between(5,9) + (s.wheel==Shot.Wheel.NECTAR ? 2 : 0);
         s.trace = new double[46][2];
+        // Keep confirmation at t=0: pollen needs a second low sample.
+        int dipStart = s.wheel == Shot.Wheel.POLLEN ? 9 : 10;
         int hit = -1;
         for (int i=0; i<s.trace.length; i++) {
-            int k = i-10;
+            int k = i-dipStart;
             double fps = k<0 ? s.measuredFps + .055*sin(k+1)
                     : s.targetFps*(1-loss*exp(-max(0,k-1)/decay)*(k==0?.8:1));
-            if (detector.sample(i*20,true,k>=-3 && k<=2,s.targetFps,fps)) hit=i;
+            double syntheticAmps = k == 0 ? 4.5 : 2.0;
+            if (detector.sample(i*20,true,s.targetFps,fps,syntheticAmps)) hit=i;
             s.trace[i][1] = fps;
         }
         if (hit<1) throw new IllegalStateException("Practice dip not detected");
         for(int i=0;i<s.trace.length;i++) s.trace[i][0]=(i-hit)*20;
-        double fpsPerRpm = PI*96/304.8/60*(s.wheel==Shot.Wheel.POLLEN ? 1 : 2.5);
+        double fpsPerRpm = PI*96/304.8/60;
         s.targetRpm = s.targetFps/fpsPerRpm;
         s.measuredRpm = s.measuredFps/fpsPerRpm;
         s.impactRpm = s.trace[hit][1]/fpsPerRpm;
@@ -168,8 +172,8 @@ final class Practice {
         // Illustrative speed prior, independent of the displayed trajectory solver.
         double nominal = 38 + .16*(s.rangeIn-30) + .2*s.aimDepthIn + (wheel==Shot.Wheel.NECTAR ? 1 : 0);
         if (starter) {
-            // Two neighboring buckets, with the final observation left for the spotter.
-            s.targetFps = (starterIndex<5 ? 40 : 42) + between(-.35,.35);
+            // Repeat two test speeds at a fixed mark; leave the last call to the spotter.
+            s.targetFps = starterIndex<5 ? 40 : 42;
             s.practiceCue = "Settled inside";
             if (starterIndex<9) {
                 s.outcome = Shot.Outcome.SUCCESS;
@@ -183,7 +187,7 @@ final class Practice {
             s.explorationFps = s.following ? between(-2,2) : 0;
             s.targetFps = a!=null ? a.speedFps : s.following ? base+s.explorationFps : nominal + between(-4,4);
         }
-        s.measuredFps = s.targetFps + between(-.45,.45);
+        s.measuredFps = s.targetFps + (starter ? between(-.06,.06) : between(-.45,.45));
         if (!starter) s.practiceCue = cue(s,nominal);
         trace(s);
         return s;

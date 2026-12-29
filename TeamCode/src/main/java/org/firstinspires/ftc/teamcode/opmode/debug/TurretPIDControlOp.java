@@ -20,7 +20,7 @@ public class TurretPIDControlOp extends OpMode {
     Robot robot;
     // Gearbox RPM target and step, duty per RPM, fallback holding duty.
     private final ShooterControl pollen = new ShooterControl(2835.0, 25.0, .010, .65);
-    private final ShooterControl nectar = new ShooterControl(1620 * 0.7, 10.0, .025, .65);
+    private final ShooterControl nectar = new ShooterControl(2835.0, 25.0, .010, .65);
     private static final double DUTY_STEP = 0.05;
     private static final double INPUT_DEADBAND = 0.05;
     private static final double TURRET_LIMIT_DEG = 15.0;

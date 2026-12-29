@@ -15,7 +15,7 @@ public final class Spotter {
         final ShotLog memory;
         private volatile String area;
         Driver(ShotLog memory,int port) {
-            super("127.0.0.1",port,Spotter::asset,memory,"practice",false);
+            super("127.0.0.1",port,Spotter::asset,memory,false);
             this.memory=memory;
             select("RED Audience");
         }
@@ -56,38 +56,43 @@ public final class Spotter {
         if(fixture) {
             var file=Files.createTempFile(Path.of("build"),"test-hub-",".jsonl").toFile();
             file.deleteOnExit();
-            var log=new ShotLog(file);
-            journal=log;
-            // Exercise the same journal and paired HTTP routes; never read a robot file.
+            // Exercise the same journal and HTTP routes; never read a robot file.
             var dip=Shot.create();
-            dip.timeMs=System.currentTimeMillis();
+            dip.timeMs=System.currentTimeMillis()-1800000;
             dip.wheel=Shot.Wheel.POLLEN;
             dip.source="DIP";
             dip.alliance="BLUE";
             dip.cell="Non-audience";
-            dip.xIn=-57.0;
-            dip.yIn=13.25;
-            dip.headingDeg=0.0;
-            dip.pollenForwardIn=-4.0;
-            dip.pivotForwardIn=-4.0;
-            dip.nectarForwardIn=4.0;
+            // Reserve the first feasible 36 in pollen probe, so a correction changes advice.
+            dip.xIn=-20-40/Math.sqrt(2);
+            dip.yIn=12+40/Math.sqrt(2);
+            dip.headingDeg=-45.0;
+            dip.pollenForwardIn=4.0;
+            dip.pivotForwardIn=4.0;
+            dip.nectarForwardIn=-4.0;
             dip.pollenLeftIn=dip.nectarLeftIn=0.0;
             dip.pollenCommandDeg=dip.nectarCommandDeg=0.0;
-            dip.rangeIn=41.0;
+            dip.rangeIn=36.0;
             dip.aimErrorDeg=0.0;
-            dip.upConfirmed=true;
+            dip.upConfirmed=false;
             dip.targetFps=42;
             dip.measuredFps=42.0;
-            dip.trace=new double[][]{{-40,42},{0,35},{80,37},{200,40},{310,42}};
-            log.append(dip);
+            dip.steadyFps=42.0;
+            dip.preDipFps=41.5;
+            dip.trace=new double[][]{{-300,42},{-225,42},{-150,42},{-40,41.5},{0,35},{80,37},{200,40},{310,42}};
+            new ShotLog(file).append(dip);
+            var log=new ShotLog(file);
+            journal=log;
+            log.enableRunSelection(java.util.Collections.emptySet(),ids->{});
             var s=Shot.create();
             s.wheel=Shot.Wheel.NECTAR;
             s.timeMs=System.currentTimeMillis();
             s.source="FEED_ONLY";
             log.append(s);
-            server=new SpotterServer("127.0.0.1",18182,Spotter::asset,log,"123456",true);
+            server=new SpotterServer("127.0.0.1",18182,Spotter::asset,log,true);
+            server.driverStatus("Manual","POLLEN",46.75,false);
             server.advise("",java.util.List.of(new ShotAdvisor.Target(
-                    Shot.Wheel.POLLEN,"BLUE","Non-audience",-20,13.25,-4,0,46.75)));
+                    Shot.Wheel.POLLEN,"BLUE","Non-audience",-20,12.0,4,0,46.75)));
         } else server=new Driver(new ShotLog(),args.length==0 ? 0 : 18181);
         server.start(3000,false);
         var uri=URI.create("http://127.0.0.1:"+server.getListeningPort()+"/");
@@ -98,13 +103,19 @@ public final class Spotter {
             var input=new java.util.Scanner(System.in);
             while(input.hasNextLine()) {
                 String action=input.nextLine();
+                if ("spin".equals(action) || "manual".equals(action)) {
+                    boolean spin="spin".equals(action);
+                    journal.setSpinning(spin);
+                    server.driverStatus(spin?"Follow · provisional":"Manual","POLLEN",spin?45.94:46.75,spin);
+                    continue;
+                }
                 if ("hold".equals(action)) {
-                    server.advise("Confirm the raised CELL with Y",java.util.List.of());
+                    server.advise("Check field pose",java.util.List.of());
                     continue;
                 }
                 if ("switch".equals(action)) {
                     server.advise("",java.util.List.of(new ShotAdvisor.Target(
-                            Shot.Wheel.NECTAR,"BLUE","Audience",20,13.25,4,0,46.75)));
+                            Shot.Wheel.NECTAR,"BLUE","Audience",20,12.0,-4,0,46.75)));
                     continue;
                 }
                 if (!"event".equals(action) && !"different".equals(action)) continue;
@@ -115,8 +126,8 @@ public final class Spotter {
                 if ("different".equals(action)) {
                     event.alliance="BLUE";
                     event.cell="Audience";
-                    event.xIn=48.0;
-                    event.yIn=13.25;
+                    event.xIn=40.0;
+                    event.yIn=12.0;
                     event.headingDeg=180.0;
                     event.rangeIn=24.0;
                     event.aimErrorDeg=0.0;

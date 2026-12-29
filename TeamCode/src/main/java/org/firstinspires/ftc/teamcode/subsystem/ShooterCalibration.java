@@ -34,7 +34,7 @@ public final class ShooterCalibration {
     // Version the duty schedule and hardware so old percentage data cannot be read as RPM.
     public static final String STORE = "shooter-rpm-30-to-90-v1";
     public static final String POLLEN = "pollen-1to1";
-    public static final String NECTAR = "nectar-3p7to1";
+    public static final String NECTAR = "nectar-1to1";
 
     public String encode() {
         StringBuilder data = new StringBuilder();

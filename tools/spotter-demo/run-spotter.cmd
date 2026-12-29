@@ -22,7 +22,7 @@ if not defined OUT goto fail
 mkdir "%OUT%" || goto fail
 set "stage=compiling Spotter with JDK 21"
 set "CP=%OUT%;%CORE%;%GSON%"
-"%SPOTTER_JDK%\bin\javac.exe" -cp "%CP%" -encoding UTF-8 -d "%OUT%" "%SRC%\Shot.java" "%SRC%\ShotCurve.java" "%SRC%\ShotDetector.java" "%SRC%\ShotLog.java" "%SRC%\ShotAdvisor.java" "%SRC%\SpotterServer.java" Mouth.java Practice.java Spotter.java
+"%SPOTTER_JDK%\bin\javac.exe" -cp "%CP%" -encoding UTF-8 -d "%OUT%" "%SRC%\Shot.java" "%SRC%\ShotGeometry.java" "%SRC%\ShotCurve.java" "%SRC%\ShotDetector.java" "%SRC%\ShotLog.java" "%SRC%\ShotAdvisor.java" "%SRC%\SpotterServer.java" Mouth.java Practice.java Spotter.java
 if errorlevel 1 goto fail
 if /i "%~1"=="test" goto test
 set "stage=running Spotter"

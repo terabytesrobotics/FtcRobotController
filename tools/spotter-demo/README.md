@@ -29,7 +29,8 @@ robot connection, import, replication or model write. For robot setup see
 3. **Learning → Export CSV** downloads both wheels and all depths, including
    per-shot outcome, pose, predictions and available time/speed arrays.
    It is not a Hub journal. The synthetic driver invents the 20 ms samples;
-   ShotDetector marks the dip using proportional ft/s instead of RPM. Practice
+   ShotDetector uses proportional ft/s instead of RPM and a synthetic current
+   pulse, not a measured motor load. Practice
    creates events by request, not by discovering unknown physical shots.
 
 ## How shots vary
@@ -43,7 +44,7 @@ attempts and misses; their odds depend loosely on aim and speed error,
 not the crossing visualization. This is not a ball-physics or accuracy model.
 
 The optional Starter set deliberately concentrates on one random wheel,
-the selected area, the 42-inch range group and two adjacent speed groups. Poses and speeds
+the selected area, near 42 inches and two test speeds (40 and 42 ft/s). Poses and measured speeds
 still vary. Only this shortcut prelabels the first nine records.
 
 ## Host test
@@ -53,12 +54,14 @@ here (set PLAYWRIGHT_PATH to an existing playwright module if needed).
 PracticeCheck tests the adaptive loop, 50 starter sets and a separate
 5,000-shot randomized detector/geometry stress sample (not the live driver).
 The browser test uses two loopback ports, 18181 and 18182. The second driver writes
-a disposable test journal in build/ and exercises the paired, non-practice
+a disposable test journal in build/ and exercises the PIN-free, non-practice
 HTTP routes. The TEST FIXTURE banner means no sensors were involved.
 Screenshots in build/ are taken at 1024 × 640.
 
 ## Reviewing a shot
 
+Tap Made or Missed once for the final outcome. Skip and Invalid exclude
+unobserved or invalid attempts from learning; neither counts as a miss.
 Each shot keeps its own pose and sample list. The browser recomputes the
 prediction from that entry, not the next shot. Invalid or
 unconfirmed entries have no prediction.
@@ -67,7 +70,7 @@ unconfirmed entries have no prediction.
   ring at aim point. Arrow headings are field degrees, CCW from +X. Navy = body,
   gold = pollen, blue = nectar. The release is the active pivot. Bot yaw is
   relative to the aimed shot, sometimes beyond turret travel. Back out the robot center from
-  this yaw and the assumed −4 in pollen or +4 in nectar forward offset. Aim
+  this yaw and the assumed +4 in pollen or −4 in nectar forward offset. Aim
   each turret at the same target from its own pivot with ±15° travel. Markers
   are schematic, not scaled footprints. Other obstacles aren't modeled.
 - **Wheel:** simulated speed, detection, dip and recovery from −200 to +700 ms.
@@ -87,19 +90,18 @@ Figure dimensions are nominal. The demo does not replace HiveAim or a CAD survey
 
 - F in inches: +X audience, +Y blue, +Z up. Initially red UP is (+X,−Y),
   blue UP (−X,+Y). Tip flips X independently per hive, not Y. Only model the
-  stable UP face. Clearing UP represents an invalid/unconfirmed observation.
+  stable UP face. Made/Missed implies UP. Skip or mark invalid otherwise.
 - Center means mid-height on the symmetry line, not area centroid. Z = mean
-  of 53.5 and 65.6 = 59.55. Y = ±25.5/2. Estimate |X| ≈15.77 by taking
-  half the level overall span 42.91 as the front plane's level coordinate:
-  |X| cos30 + (59.55−43.95) sin30 = 42.91/2. Outside trim vs inner face
-  introduces uncertainty; FIRST does not directly dimension this X.
+  of 53.5 and 65.6 = 59.55. XY uses the same team calibration as HiveAim:
+  red audience (+20, −12) in, mirrored for the other sides. Treating this
+  point as the middle of the tilted plane is an assumption, not a CAD measurement.
 - Range = horizontal synthetic release to center, not slant range. Approach
   from outward toward field +Y. Only the separate stress test uses depth
   offsets. An experimental 3/6/9 in offset goes inward along the negative
   outward normal (±cos30,0,sin30) in an approximately 12 in deep CELL.
   No evidence that deeper is better. Separate by depth before the real
   per-wheel fit, pooling hive sides within depth. Counts compare eligible
-  trials, not matched experiments. Wilson intervals describe make probability,
+  trials, not matched experiments. Approximate weighted Wilson intervals describe make probability,
   not band endpoints. See [robot model](../../TeamCode/SHOT_LAB.md).
 - Opening: five straight edges, 20 in width, shoulders approximated at 7.61
   above bottom and peak at 14. Ignore corner radii, ribs, obstruction and

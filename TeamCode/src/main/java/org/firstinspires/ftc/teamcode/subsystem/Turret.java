@@ -13,14 +13,13 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 import org.firstinspires.ftc.teamcode.util.Constants;
 import org.firstinspires.ftc.teamcode.util.DashboardTelemetryWrapper;
-import org.firstinspires.ftc.teamcode.util.PIDController;
 import org.firstinspires.ftc.teamcode.training.ShotCurve;
 
 public class Turret {
-    private static final double FALLBACK_DUTY = 0.65;
-    private static final double HEADING_LIMIT_DEG = 15;
-    private final PIDController velocity = new PIDController(0, 0, 0);
-    private ShooterCalibration calibration;
+    private static final double HEADING_LIMIT_DEG = 60;
+    private static final double SERVO_TRAVEL_DEG = 350;
+    private static final double TURRET_DEG_PER_SERVO_DEG = 1.16;
+    private FlywheelVelocity velocity;
     private boolean enabled;
     private boolean headingRequested;
     private double targetRpm, rpmStep, headingDeg;
@@ -28,13 +27,12 @@ public class Turret {
     private double measuredRpm, correction, feedforward, command;
     private ShotCurve shotCurve;
     private double appliedRpm, explorationFps;
-    private boolean learned;
+    private boolean learned, allowTrainingSeed, provisional;
 
-    public void configureVelocity(double rpm, double step, double kP, ShooterCalibration curve) {
-        targetRpm = appliedRpm = rpm;
-        rpmStep = step;
-        velocity.kP = kP;
-        calibration = curve;
+    public void configureVelocity(FlywheelVelocity controller) {
+        targetRpm = appliedRpm = FlywheelVelocity.REFERENCE_RPM;
+        rpmStep = FlywheelVelocity.STEP_RPM;
+        velocity = controller;
     }
 
     public void setEnabled(boolean enabled) {
@@ -51,13 +49,30 @@ public class Turret {
         setTargetRPM(targetRpm + steps * rpmStep);
     }
 
-    public void useShotCurve(ShotCurve curve) { shotCurve = curve; }
+    public void useShotCurve(ShotCurve curve) {
+        shotCurve = curve;
+        allowTrainingSeed = false;
+    }
+
+    public void useTrainingCurve(ShotCurve curve) {
+        shotCurve = curve;
+        allowTrainingSeed = true;
+    }
 
     public void setExplorationFps(double fps) { explorationFps = fps; }
 
     public void selectShotSpeed(double rangeIn, double aimErrorDeg) {
-        double rpm = shotCurve == null ? Double.NaN : shotCurve.recommendedRPM(rangeIn, aimErrorDeg,
-                explorationFps, flywheelSurfaceFeetPerSecond(1.0), motorMaxRpm);
+        boolean wasProvisional = provisional;
+        double baseline = shotCurve == null ? Double.NaN : shotCurve.predict(rangeIn);
+        provisional = allowTrainingSeed && shotCurve != null && !Double.isFinite(baseline);
+        if (provisional) baseline = shotCurve.trainingBaseline(rangeIn);
+        double rpm = ShotCurve.rpmForBaseline(baseline, aimErrorDeg, explorationFps,
+                flywheelSurfaceFeetPerSecond(1.0), motorMaxRpm);
+        // Pose jitter must not continuously reset the shot detector and hold filter.
+        // Never delay fallback or keep a competition target outside its supported span.
+        if (learned && provisional == wasProvisional && Math.abs(rpm-appliedRpm) < 3
+                && (provisional || shotCurve.at(rangeIn).contains(flywheelSurfaceFeetPerSecond(appliedRpm))))
+            return;
         learned = Double.isFinite(rpm);
         appliedRpm = learned ? rpm : targetRpm;
     }
@@ -86,39 +101,48 @@ public class Turret {
     public void updateControls(double dtSeconds) {
         measuredRpm = getShooterRPM();
         if (!learned) appliedRpm = targetRpm;
-        if (enabled && appliedRpm > 0 && Double.isFinite(measuredRpm)) {
-            feedforward = calibration == null ? FALLBACK_DUTY : calibration.dutyForRpm(appliedRpm);
-            correction = velocity.calculate(appliedRpm, measuredRpm, Range.clip(dtSeconds, 1e-4, .1));
+        if (velocity != null) {
+            command = velocity.update(enabled ? appliedRpm : 0, measuredRpm, dtSeconds);
+            feedforward = velocity.feedforward;
+            correction = velocity.correction;
         } else {
-            velocity.reset();
-            feedforward = correction = 0;
+            command = feedforward = correction = 0;
         }
-        command = Range.clip(feedforward + correction, 0, 1);
         setShooterPower(command);
         if (headingRequested) rotateTo(headingDeg, null);
     }
 
     public void report(DashboardTelemetryWrapper telemetry, String label) {
         telemetry.addData(label + "Shooter", (enabled ? "On" : "Off")
-                + (calibration == null ? " | fallback" : " | calibrated"));
+                + (velocity != null && velocity.calibrated() ? " | calibrated" : " | fallback"));
         if (headingRequested) {
             telemetry.addData(label + "Required heading (deg)", requestedHeadingDeg);
             telemetry.addData(label + "Commanded heading (deg)", headingDeg);
         }
-        telemetry.addData(label + "Speed source", learned ? "Shot band" : "Manual RPM");
+        telemetry.addData(label + "Speed source", !learned ? "Manual RPM" :
+                provisional ? "Provisional training seed" : "Shot band");
         telemetry.reportShooterSpeed(label, this, appliedRpm, measuredRpm, command);
+        if (velocity != null) {
+            telemetry.addData(label + "Feedback (ft/s)", flywheelSurfaceFeetPerSecond(velocity.feedbackRpm));
+            telemetry.addData(label + "Regulation", velocity.invalidSettings ? "Invalid tuning - off" :
+                    !enabled || appliedRpm <= 0 ? "Off" : !Double.isFinite(measuredRpm) ? "Invalid RPM - off" :
+                    velocity.holding ? "Filtered hold" : "Raw recovery");
+        }
         telemetry.addData(label + "Feedforward duty (0-1)", feedforward);
         telemetry.addData(label + "P correction (duty)", correction);
+        if (velocity instanceof PollenVelocity) {
+            PollenVelocity pollen = (PollenVelocity) velocity;
+            telemetry.addData(label + "I correction (duty)", pollen.integralDuty);
+            telemetry.addData(label + "Voltage multiplier", pollen.voltageScale);
+        }
     }
 
     public void stop() {
         enabled = false;
-        velocity.reset();
+        if (velocity != null) velocity.reset();
         command = feedforward = correction = 0;
         setShooterPower(0);
     }
-
-    private final double maxTurretRot = 350;
 
     private Servo rotationServo;
     private DcMotorEx shooterMotor;
@@ -156,20 +180,20 @@ public class Turret {
         shooterMotor.setMotorType(motorType);
     }
 
-    // servo to turret is 1:1.16
+    // Positive turret yaw (CCW in R) requires decreasing servo position on both mounts.
+    public static double servoPositionForHeading(double headingDeg) {
+        double servoDeg = -limitedHeading(headingDeg) / TURRET_DEG_PER_SERVO_DEG;
+        return Range.clip(0.5 + servoDeg / SERVO_TRAVEL_DEG, 0.05, 0.95);
+    }
+
     public boolean rotateTo(double deg, Telemetry t) {
-        deg = Math.max(-80, Math.min(deg, 80));
-
-        double servoDeg = deg / 1.16;
-        double pwm = (servoDeg + maxTurretRot / 2) / maxTurretRot;
-
-        pwm = Math.max(0.05, Math.min(pwm, 0.95));
-
+        if (!Double.isFinite(deg)) return false;
+        double pwm = servoPositionForHeading(deg);
         rotationServo.setPosition(pwm);
 
         if (t != null) {
-            t.addData("target turret angle", deg);
-            t.addData("servo angle", servoDeg);
+            t.addData("target turret angle", limitedHeading(deg));
+            t.addData("servo angle", (pwm - 0.5) * SERVO_TRAVEL_DEG);
             t.addData("pwm", pwm);
         }
 

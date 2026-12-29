@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode;
 
+import org.firstinspires.ftc.teamcode.training.ShotGeometry;
 import com.acmerobotics.dashboard.config.Config;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
@@ -9,13 +10,13 @@ import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 // Team-measured CELL centers in F. Both tilt states have the same horizontal aim point.
 @Config
 public final class HiveAim {
-    public static final double CELL_X_IN = 20;
-    public static final double CELL_Y_IN = 13.25;
+    public static final double CELL_X_IN = ShotGeometry.CELL_X;
+    public static final double CELL_Y_IN = ShotGeometry.CELL_Y;
 
     // Provisional pivot positions relative to the localization origin in R.
-    public static double POLLEN_FORWARD_IN = -4;
+    public static double POLLEN_FORWARD_IN = ShotGeometry.POLLEN_FORWARD;
     public static double POLLEN_LEFT_IN = 0;
-    public static double NECTAR_FORWARD_IN = 4;
+    public static double NECTAR_FORWARD_IN = ShotGeometry.NECTAR_FORWARD;
     public static double NECTAR_LEFT_IN = 0;
 
     private boolean audience = true;
