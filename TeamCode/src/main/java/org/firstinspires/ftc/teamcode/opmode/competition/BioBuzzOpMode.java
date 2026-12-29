@@ -16,7 +16,8 @@ public abstract class BioBuzzOpMode extends OpMode {
 
     @Override public final void init() {
         robot = new Robot(hardwareMap, telemetry, alliance);
-        robot.loadShotCurves();
+        // This match trial uses manual speed even where Shot Lab has a supported band.
+        robot.adjustShooterSpeed(0);
     }
 
     @Override public final void init_loop() {

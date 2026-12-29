@@ -487,14 +487,10 @@ command is context, not proof a piece passed through.
   loss of support still falls back immediately. Selection can switch when
   competing peaks change rank. All scales and acceptance thresholds are
   provisional, not validated operating limits.
-- **Competition:** RED/BLUE TELEOP and AUTO load the journal at INIT.
-  Robot.aimAtAllianceHive selects a speed for each wheel independently with
-  zero exploration. Stationary Autos still don't aim or fire. Missing or
-  unreadable data, missing pose, unsupported range, aim error >3° or invalid
-  RPM uses the existing manual target. D-pad still adjusts that fallback.
-  The learned target replaces only the desired speed, not the previous RPM
-  → duty calibration or feedback. Both use 10:10 with
-  nominal 96 mm wheels. Check Speed source and actual vs target in telemetry.
+- **Competition rehearsal:** RED/BLUE AUTO and TELEOP currently bypass the
+  shot journal. Stationary Autos don't aim or fire. TeleOp aims automatically
+  but uses the [manual wheel target](COMPETITION.md) from 37.5 to 52.5 ft/s.
+  RPM → duty calibration and closed-loop feedback remain active.
   This does not detect CELL tilt: verify UP before feeding.
 
 ## Take the notebook home
@@ -513,8 +509,7 @@ line per UUID `id` wins, original order retained. Missing optional measurements
 are omitted. No synchronization service. Back it up before changing the
 hardware, geometry or encoder calibration; archive the old journal off the
 active filename with OpModes stopped to start fresh. Sessions otherwise pool.
-Read errors are reported; an unreadable row disables competition learning
-until repaired. Training recovers readable rows. Writes and refits happen
+Training reports read errors and recovers readable rows. Writes and refits happen
 synchronously on events, not continuously. Monitor loop time for large logs.
 
 - `timeMs` and `editedMs`: Hub wall-clock Unix ms (0 edit time until labeled).

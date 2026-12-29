@@ -49,6 +49,13 @@ public class Turret {
         setTargetRPM(targetRpm + steps * rpmStep);
     }
 
+    public void setManualSurfaceSpeed(double fps) {
+        useShotCurve(null);
+        learned = provisional = false;
+        setTargetRPM(fps / flywheelSurfaceFeetPerSecond(1));
+        appliedRpm = targetRpm;
+    }
+
     public void useShotCurve(ShotCurve curve) {
         shotCurve = curve;
         allowTrainingSeed = false;

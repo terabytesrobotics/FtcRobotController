@@ -1,6 +1,12 @@
 package org.firstinspires.ftc.teamcode;
 
 import android.content.SharedPreferences;
+import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import org.firstinspires.ftc.teamcode.opmode.competition.BlueAuto;
+import org.firstinspires.ftc.teamcode.opmode.competition.BlueTeleOp;
+import org.firstinspires.ftc.teamcode.opmode.competition.RedAuto;
+import org.firstinspires.ftc.teamcode.opmode.competition.RedTeleOp;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
@@ -20,6 +26,22 @@ public final class MatchPoseCheck {
     }
 
     public static void main(String[] args) {
+        assert RedAuto.class.getAnnotation(Autonomous.class).preselectTeleOp()
+                .equals(RedTeleOp.class.getAnnotation(TeleOp.class).name());
+        assert BlueAuto.class.getAnnotation(Autonomous.class).preselectTeleOp()
+                .equals(BlueTeleOp.class.getAnnotation(TeleOp.class).name());
+        for (int direction : new int[]{1, -1}) {
+            double speed = Robot.nextMatchSpeedFps(Robot.MATCH_CENTER_FPS, 0);
+            assert speed == 45;
+            for (int press=1; press<=20; press++) {
+                speed = Robot.nextMatchSpeedFps(speed, direction);
+                assert speed == 45 + direction * Math.min(15, press) * .5;
+                assert Robot.nextMatchSpeedFps(speed, 0) == speed;
+            }
+            for (int press=1; press<=15; press++) speed = Robot.nextMatchSpeedFps(speed, -direction);
+            assert speed == 45;
+        }
+        System.out.println("Alliance preselection and manual match speed steps, limits and reversal passed");
         SharedPreferences store = (SharedPreferences) Proxy.newProxyInstance(
                 MatchPoseCheck.class.getClassLoader(),
                 new Class<?>[]{SharedPreferences.class, SharedPreferences.Editor.class},

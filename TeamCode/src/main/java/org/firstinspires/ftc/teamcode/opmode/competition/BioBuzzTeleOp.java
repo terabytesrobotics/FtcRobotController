@@ -13,7 +13,11 @@ abstract class BioBuzzTeleOp extends BioBuzzOpMode {
     }
 
     @Override public void start() {
+        shootersEnabled = false;
         previousBumper = gamepad1.right_bumper;
+        // Discard buffered presses from INIT. Start centered and disabled.
+        gamepad1.dpadUpWasPressed();
+        gamepad1.dpadDownWasPressed();
     }
 
     @Override protected final void updateCommands() {
@@ -27,7 +31,9 @@ abstract class BioBuzzTeleOp extends BioBuzzOpMode {
         previousBumper = gamepad1.right_bumper;
         robot.setShootersEnabled(shootersEnabled);
         int speedSteps = (gamepad1.dpadUpWasPressed() ? 1 : 0) - (gamepad1.dpadDownWasPressed() ? 1 : 0);
-        robot.adjustShooterSpeed(speedSteps);
+        if (speedSteps != 0) robot.adjustShooterSpeed(speedSteps);
+        robot.telemetry.addData("Flywheels", (shootersEnabled ? "ON" : "OFF") + " | "
+                + robot.matchSpeedFps() + " ft/s | D-pad up/down | RB on/off");
         robot.aimAtAllianceHive();
 
         robot.collect(axis(gamepad1.left_trigger));

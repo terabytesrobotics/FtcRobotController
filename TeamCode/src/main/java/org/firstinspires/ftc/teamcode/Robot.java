@@ -55,6 +55,9 @@ public class Robot {
     private String pinpointStatus = "Waiting";
     private static final double POLLEN_KICKER_DUTY = .70;
     private static final double NECTAR_KICKER_DUTY = .30;
+    static final double MATCH_CENTER_FPS = 45;
+    private static final double MATCH_TRIM_FPS = 7.5, MATCH_STEP_FPS = .5;
+    private double matchSpeedFps = MATCH_CENTER_FPS;
     private double collectorDuty, pollenKickerDuty, nectarKickerDuty;
     private final HiveAim hiveAim = new HiveAim();
     private String curveWarning;
@@ -287,10 +290,19 @@ public class Robot {
         nectarTurret.setEnabled(enabled);
     }
 
-    public void adjustShooterSpeed(int steps) {
-        pollenTurret.adjustSpeed(steps);
-        nectarTurret.adjustSpeed(steps);
+    static double nextMatchSpeedFps(double currentFps, int steps) {
+        return Math.max(MATCH_CENTER_FPS - MATCH_TRIM_FPS,
+                Math.min(MATCH_CENTER_FPS + MATCH_TRIM_FPS, currentFps + steps * MATCH_STEP_FPS));
     }
+
+    // Shared wheel-surface target, independent gearing, calibrations and feedback.
+    public void adjustShooterSpeed(int steps) {
+        matchSpeedFps = nextMatchSpeedFps(matchSpeedFps, steps);
+        pollenTurret.setManualSurfaceSpeed(matchSpeedFps);
+        nectarTurret.setManualSurfaceSpeed(matchSpeedFps);
+    }
+
+    public double matchSpeedFps() { return matchSpeedFps; }
 
     public void feedShooters(boolean requested) {
         feedRequested = requested;
