@@ -10,6 +10,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 
 import java.util.Locale;
+import java.util.function.Predicate;
 
 // Pinpoint owns the live field pose. This class records it and compares OpMode boundaries.
 @Config
@@ -29,6 +30,7 @@ public final class MatchPose {
     private Pose2D previous;
     private String handoff = "No recent same-alliance pose";
     private boolean firstRead = true;
+    private boolean startAttempted, startWritten;
     private double distanceIn, turnDeg, speedInSec, turnDegSec;
     private String warning = "None";
 
@@ -91,6 +93,25 @@ public final class MatchPose {
 
     void resetDelta() {
         previous = null;
+    }
+
+    // Auto INIT only. A fresh Robot owns each attempt. Later samples are readback, never a reset.
+    String initializeAuto(Pose2D start, Pose2D live, Predicate<Pose2D> write) {
+        if (!startAttempted) {
+            if (!finite(live)) return "Waiting for Pinpoint";
+            startAttempted = true;
+            startWritten = write.test(start);
+            live = null; // The incoming sample predates the write.
+        }
+        if (!startWritten) return "Pose write failed - STOP and re-init";
+        if (!finite(live)) return "Waiting for live readback";
+        return autoReady(start, live)
+                ? "Readback matches start" : "Live pose differs from start - check placement";
+    }
+
+    boolean autoReady(Pose2D start, Pose2D live) {
+        return startWritten && finite(live) && distance(live, start) <= 25.4
+                && Math.abs(turn(live, start)) <= 2;
     }
 
     void observe(Pose2D live, long now, double dt) {

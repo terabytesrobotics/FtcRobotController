@@ -8,6 +8,7 @@ import com.qualcomm.hardware.limelightvision.LLResult;
 import com.qualcomm.hardware.limelightvision.LLResultTypes;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
@@ -31,8 +32,10 @@ import org.firstinspires.ftc.teamcode.subsystem.Turret;
 import org.firstinspires.ftc.teamcode.training.Shot;
 import org.firstinspires.ftc.teamcode.training.ShotCurve;
 import org.firstinspires.ftc.teamcode.training.ShotLog;
+import org.firstinspires.ftc.teamcode.training.MatchRecording;
 import org.firstinspires.ftc.teamcode.util.AStarPathfinder;
 import org.firstinspires.ftc.teamcode.util.DashboardTelemetryWrapper;
+import org.firstinspires.ftc.teamcode.vision.HivePreview;
 import org.firstinspires.ftc.teamcode.util.MathHelper;
 import org.firstinspires.ftc.teamcode.util.PIDController;
 import org.firstinspires.ftc.teamcode.util.data.Node;
@@ -54,14 +57,21 @@ public class Robot {
     private boolean controlsStarted;
     private String pinpointStatus = "Waiting";
     private static final double POLLEN_KICKER_DUTY = .70;
-    private static final double NECTAR_KICKER_DUTY = .30;
-    static final double MATCH_CENTER_FPS = 45;
-    private static final double MATCH_TRIM_FPS = 7.5, MATCH_STEP_FPS = .5;
-    private double matchSpeedFps = MATCH_CENTER_FPS;
+    public static final double COLLECTOR_DUTY = .65;
+    static final double MATCH_DEFAULT_FPS = 41, MATCH_STEP_FPS = .5;
+    static final double MATCH_MIN_FPS = 38, MATCH_MAX_FPS = 50;
+    private double matchSpeedFps = MATCH_DEFAULT_FPS;
     private double collectorDuty, pollenKickerDuty, nectarKickerDuty;
     private final HiveAim hiveAim = new HiveAim();
+    public final ShotTheory pollenTheory = new ShotTheory(true);
+    public final ShotTheory nectarTheory = new ShotTheory(false);
+    private boolean currentAim;
     private String curveWarning;
-    private boolean feedRequested;
+    private boolean feedRequested, nectarTransport;
+    private MatchRecording recording;
+    private HivePreview hivePreview;
+    private DriveSignal recordedDrive = DriveSignal.ZERO;
+    private WheelPowers recordedPowers = WheelPowers.ZERO;
     private VoltageSensor battery;
     public Drive drive;
     public Collector collector;
@@ -175,7 +185,9 @@ public class Robot {
 
     private void configurePinpoint(HardwareMap map) {
         pinpoint = map.get(GoBildaPinpointDriver.class, "pinpoint");
-        pinpoint.setOffsets(-100.0, -30.0, DistanceUnit.MM);
+        final double forwardPodLeftIn = 5.5;
+        final double strafePodForwardIn = 4.25;
+        pinpoint.setOffsets(forwardPodLeftIn, strafePodForwardIn, DistanceUnit.INCH);
         pinpoint.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
         pinpoint.setEncoderDirections(GoBildaPinpointDriver.EncoderDirection.REVERSED,
                 GoBildaPinpointDriver.EncoderDirection.REVERSED);
@@ -191,6 +203,7 @@ public class Robot {
     }
 
     public void updateSensors() {
+        currentAim = false;
         voltageRead = false;
         updateDTSeconds = updateTimer.seconds();
         updateTimer.reset();
@@ -232,6 +245,11 @@ public class Robot {
         if (pose != null) setPos(pose);
     }
 
+    public boolean initializeAutoPose(Pose2D start) {
+        telemetry.addData("Auto start", matchPose.initializeAuto(start, livePose, this::trySetPos));
+        return matchPose.autoReady(start, livePose);
+    }
+
     public void collect(double duty) {
         collectorDuty = Range.clip(duty, 0, 1);
     }
@@ -248,6 +266,7 @@ public class Robot {
             return;
         }
         hiveAim.update(livePose, alliance);
+        currentAim = true;
         target(pollenTurret, true, hiveAim.pollenDegrees(), trimDeg);
         target(nectarTurret, false, hiveAim.nectarDegrees(), trimDeg);
         telemetry.addData("Hive / Cell", alliance + " " + hiveAim.side());
@@ -261,6 +280,23 @@ public class Robot {
     }
 
     public HiveAim hiveAim() { return hiveAim; }
+    public boolean currentAim() { return currentAim; }
+
+    public void aimWithTheory() {
+        aimWithTheory(false);
+    }
+
+    public void aimWithTheory(boolean driver) {
+        aimAtAllianceHive();
+        HiveAim aim = hasFieldPose() ? hiveAim : null;
+        pollenTheory.update(aim);
+        nectarTheory.update(aim);
+        double x = hasFieldPose() ? livePose.getX(DistanceUnit.INCH) : Double.NaN;
+        pollenTurret.setSurfaceSpeed(driver ? pollenTheory.driverSpeedFps(x) : pollenTheory.targetFps(),
+                pollenTheory.mode() == ShotTheory.Mode.THEORY);
+        nectarTurret.setSurfaceSpeed(driver ? nectarTheory.driverSpeedFps(x) : nectarTheory.targetFps(),
+                nectarTheory.mode() == ShotTheory.Mode.THEORY);
+    }
 
     private double lastVolts = Double.NaN;
     private long voltageNanos;
@@ -291,8 +327,7 @@ public class Robot {
     }
 
     static double nextMatchSpeedFps(double currentFps, int steps) {
-        return Math.max(MATCH_CENTER_FPS - MATCH_TRIM_FPS,
-                Math.min(MATCH_CENTER_FPS + MATCH_TRIM_FPS, currentFps + steps * MATCH_STEP_FPS));
+        return Math.max(MATCH_MIN_FPS, Math.min(MATCH_MAX_FPS, currentFps + steps * MATCH_STEP_FPS));
     }
 
     // Shared wheel-surface target, independent gearing, calibrations and feedback.
@@ -305,13 +340,33 @@ public class Robot {
     public double matchSpeedFps() { return matchSpeedFps; }
 
     public void feedShooters(boolean requested) {
+        feedShooters(requested, false);
+    }
+
+    // Nectar transport is independent of the Nectar flywheel.
+    public void feedShooters(boolean requested, boolean transportNectar) {
         feedRequested = requested;
+        nectarTransport = transportNectar;
+    }
+
+    public void enableShotRecording(String mode) {
+        recording = new MatchRecording(mode);
+    }
+
+    public void recordGates(String state, String feed, CellGate cell) {
+        if (recording != null) recording.gates(state, feed, cell);
+    }
+
+    public void recordShots() {
+        if (recording != null)
+            recording.sample(this, recordedDrive, recordedPowers, collectorDuty, pollenTheory, nectarTheory);
     }
 
     public void updateControls() {
         controlsStarted = true;
         matchPose.checkpoint(livePose, System.currentTimeMillis(), false);
         updateMechanisms();
+        recordShots();
     }
 
     // Training exercises the same mechanisms without checkpointing a practice pose for a match.
@@ -324,7 +379,8 @@ public class Robot {
         pollenTurret.updateControls(updateDTSeconds);
         nectarTurret.updateControls(updateDTSeconds);
         pollenKickerDuty = (runBothKickers || (feedRequested && pollenTurret.isEnabled())) ? POLLEN_KICKER_DUTY : 0;
-        nectarKickerDuty = (runBothKickers || (feedRequested && nectarTurret.isEnabled())) ? NECTAR_KICKER_DUTY : 0;
+        nectarKickerDuty = Sorter.nectarDuty(nectarTransport,
+                runBothKickers || (feedRequested && nectarTurret.isEnabled()));
         sorter.setPollenKickerPower(pollenKickerDuty);
         sorter.setNectarKickerPower(nectarKickerDuty);
         collector.setCenterPower(collectorDuty);
@@ -335,7 +391,7 @@ public class Robot {
         drive.stop();
         pollenTurret.stop();
         nectarTurret.stop();
-        feedRequested = false;
+        feedRequested = nectarTransport = false;
         collectorDuty = pollenKickerDuty = nectarKickerDuty = 0;
         sorter.setPollenKickerPower(0);
         sorter.setNectarKickerPower(0);
@@ -343,9 +399,14 @@ public class Robot {
     }
 
     public void stop() {
-        stopOutputs();
-        if (controlsStarted) matchPose.checkpoint(livePose, System.currentTimeMillis(), true);
-        limelight.stop();
+        try {
+            stopOutputs();
+            if (controlsStarted) matchPose.checkpoint(livePose, System.currentTimeMillis(), true);
+            limelight.stop();
+        } finally {
+            if (hivePreview != null) hivePreview.stop();
+            if (recording != null) recording.close();
+        }
     }
 
     public void updateTelemetry(String mode) {
@@ -459,6 +520,43 @@ public class Robot {
         for (LLResultTypes.FiducialResult detection : detections) {
             telemetry.addData("Tag ID", detection.getFiducialId());
         }
+    }
+
+    public void reportHives() {
+        if (hivePreview == null) hivePreview = new HivePreview();
+        hivePreview.report(livePose, telemetry);
+    }
+
+    public boolean checkCell(CellGate gate) {
+        try {
+            gate.update(System.nanoTime() / 1_000_000, limelight.getLatestResult());
+        } catch (RuntimeException fault) {
+            gate.cameraFault();
+            telemetry.addData("Auto camera fault", fault.toString());
+        }
+        telemetry.addData("CELL gate", gate.status());
+        telemetry.addData("CELL / Pipeline", gate.pipeline());
+        telemetry.addData("CELL / Camera age (ms)", gate.ageMs());
+        telemetry.addData("CELL / Visible tags", gate.seen());
+        telemetry.addData("CELL / Stable frames", gate.frames());
+        telemetry.addData("CELL / UP (0-1)", gate.open() ? 1 : 0);
+        telemetry.addData("Expected tags", gate.ids());
+        telemetry.addData("Matching tags", gate.count());
+        if (gate.count() > 0) {
+            telemetry.addData("Tag height min (in)", gate.minHeightIn());
+            telemetry.addData("Tag height max (in)", gate.maxHeightIn());
+            telemetry.addData("Tag lateral max (in)", gate.lateralIn());
+            telemetry.addData("Tag forward (in)", gate.forwardIn());
+        }
+        return gate.open();
+    }
+
+    public void preloadOutputs(boolean spin, boolean feed) {
+        pollenTurret.setEnabled(spin);
+        nectarTurret.setEnabled(false);
+        boolean transport = spin && feed;
+        collect(transport ? COLLECTOR_DUTY : 0);
+        feedShooters(transport, transport);
     }
 
 
@@ -601,6 +699,18 @@ public class Robot {
         return false;
     }
 
+    public DriveSignal fieldDriverSignal(Gamepad pad) {
+        double headingRad = getHeadingRad();
+        DriveSignal request = DriveSignal.fromFieldDriver(pad.left_stick_x, pad.left_stick_y,
+                pad.right_stick_x, alliance, headingRad);
+        telemetry.addData("Drive frame", Double.isFinite(headingRad) && alliance != null
+                ? "Field / " + alliance : "Translation paused - check Pinpoint and alliance");
+        telemetry.addData("Drive request / Forward", request.getForward());
+        telemetry.addData("Drive request / Left", request.getLeft());
+        telemetry.addData("Drive request / CCW", request.getCounterclockwise());
+        return request;
+    }
+
     public WheelPowers driveRobotRelative(DriveSignal requestedSignal) {
         WheelPowers wheelPowers = MecanumMixer.mix(requestedSignal);
         drive.setDrivePowers(
@@ -608,6 +718,10 @@ public class Robot {
                 wheelPowers.getFrontRight(),
                 wheelPowers.getBackLeft(),
                 wheelPowers.getBackRight());
+        if (recording != null) {
+            recordedDrive = requestedSignal;
+            recordedPowers = wheelPowers;
+        }
         return wheelPowers;
     }
 

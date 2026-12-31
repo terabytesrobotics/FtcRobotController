@@ -10,6 +10,10 @@ public final class Shot {
 
     public String id;
     public String runId;
+    public String opMode;
+    public Long sampleMs, videoMs;
+    public Integer eventNumber;
+    public Double theoryWheelFps, speedTrimFps, cellCenterHeightIn;
     public long timeMs, editedMs;
     public Wheel wheel;
     public String alliance, cell, source;

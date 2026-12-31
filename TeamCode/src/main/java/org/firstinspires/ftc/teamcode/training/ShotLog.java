@@ -25,6 +25,7 @@ public final class ShotLog {
 
     private final Gson gson = new Gson();
     private final File file;
+    private final boolean recording;
     private final List<Shot> shots = new ArrayList<>();
     final String currentRun = UUID.randomUUID().toString();
     private final Set<String> excluded = new HashSet<>();
@@ -35,7 +36,7 @@ public final class ShotLog {
     private volatile long labels;
 
     // Explicitly fileless. Only the desktop driver creates this log.
-    public ShotLog() { file = null; }
+    public ShotLog() { file = null; recording = false; }
     public boolean practiceOnly() { return file == null; }
 
     public ShotLog(File file) throws IOException {
@@ -43,7 +44,19 @@ public final class ShotLog {
     }
 
     public ShotLog(File file, File flightDirectory) throws IOException {
+        this(file, flightDirectory, true);
+    }
+
+    // Only for a newly created, empty per-run file; never the Shot Lab learning journal.
+    static ShotLog forRecording(File file) throws IOException {
+        if (!file.isFile() || file.length() != 0) throw new IOException("Expected new recording");
+        return new ShotLog(file, null, false);
+    }
+
+    private ShotLog(File file, File flightDirectory, boolean load) throws IOException {
         this.file = file;
+        recording = !load;
+        if (!load) return;
         if (!file.exists()) return;
         Map<String, Shot> latest = new LinkedHashMap<>();
         try (BufferedReader in = new BufferedReader(new FileReader(file))) {
@@ -139,6 +152,13 @@ public final class ShotLog {
         }
         if (simulated(shot)) throw new IOException("Practice cannot write to the Hub");
         String row = gson.toJson(shot);
+        if (recording) {
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(file, true)) {
+                out.write((row + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                out.getFD().sync();
+            }
+            return;
+        }
         try (FileWriter out = new FileWriter(file, true)) {
             // A leading newline isolates any interrupted previous write.
             if (file.length() > 0) out.write("\n");

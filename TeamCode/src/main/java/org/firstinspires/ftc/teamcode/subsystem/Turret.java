@@ -16,7 +16,7 @@ import org.firstinspires.ftc.teamcode.util.DashboardTelemetryWrapper;
 import org.firstinspires.ftc.teamcode.training.ShotCurve;
 
 public class Turret {
-    private static final double HEADING_LIMIT_DEG = 60;
+    private static final double HEADING_LIMIT_DEG = 75;
     private static final double SERVO_TRAVEL_DEG = 350;
     private static final double TURRET_DEG_PER_SERVO_DEG = 1.16;
     private FlywheelVelocity velocity;
@@ -25,9 +25,11 @@ public class Turret {
     private double targetRpm, rpmStep, headingDeg;
     private double requestedHeadingDeg;
     private double measuredRpm, correction, feedforward, command;
+    private boolean rpmSampled;
     private ShotCurve shotCurve;
     private double appliedRpm, explorationFps;
     private boolean learned, allowTrainingSeed, provisional;
+    private boolean theoretical;
 
     public void configureVelocity(FlywheelVelocity controller) {
         targetRpm = appliedRpm = FlywheelVelocity.REFERENCE_RPM;
@@ -50,7 +52,12 @@ public class Turret {
     }
 
     public void setManualSurfaceSpeed(double fps) {
+        setSurfaceSpeed(fps, false);
+    }
+
+    public void setSurfaceSpeed(double fps, boolean fromTheory) {
         useShotCurve(null);
+        theoretical = fromTheory;
         learned = provisional = false;
         setTargetRPM(fps / flywheelSurfaceFeetPerSecond(1));
         appliedRpm = targetRpm;
@@ -105,8 +112,16 @@ public class Turret {
     public Double headingCommandOrNull() { return headingRequested ? headingDeg : null; }
 
     // Positive heading is CCW in R. Speed is gearbox output RPM, before the chain.
-    public void updateControls(double dtSeconds) {
+    // Auto needs this loop's encoder reading before deciding whether to feed.
+    public double sampleRPM() {
         measuredRpm = getShooterRPM();
+        rpmSampled = true;
+        return measuredRpm;
+    }
+
+    public void updateControls(double dtSeconds) {
+        if (!rpmSampled) sampleRPM();
+        rpmSampled = false;
         if (!learned) appliedRpm = targetRpm;
         if (velocity != null) {
             command = velocity.update(enabled ? appliedRpm : 0, measuredRpm, dtSeconds);
@@ -126,7 +141,7 @@ public class Turret {
             telemetry.addData(label + "Required heading (deg)", requestedHeadingDeg);
             telemetry.addData(label + "Commanded heading (deg)", headingDeg);
         }
-        telemetry.addData(label + "Speed source", !learned ? "Manual RPM" :
+        telemetry.addData(label + "Speed source", theoretical ? "Ideal ball + trim" : !learned ? "Direct target" :
                 provisional ? "Provisional training seed" : "Shot band");
         telemetry.reportShooterSpeed(label, this, appliedRpm, measuredRpm, command);
         if (velocity != null) {
@@ -185,6 +200,8 @@ public class Turret {
         motorType.setMaxRPM(motorMaxRpm);
 
         shooterMotor.setMotorType(motorType);
+        // Our velocity loop reads the encoder and commands duty directly.
+        shooterMotor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
     }
 
     // Positive turret yaw (CCW in R) requires decreasing servo position on both mounts.

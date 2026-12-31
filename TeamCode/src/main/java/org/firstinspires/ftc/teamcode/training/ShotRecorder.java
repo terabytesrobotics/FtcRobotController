@@ -49,24 +49,37 @@ public final class ShotRecorder {
         long ms = System.nanoTime() / 1_000_000;
         boolean enabled = turret.isEnabled();
         double target = turret.targetRPM();
-        amps = enabled || !events.isEmpty() ? turret.getShooterCurrentAmps() : Double.NaN;
+        double current = Double.NaN;
+        if (enabled || !events.isEmpty()) {
+            try {
+                current = turret.getShooterCurrentAmps();
+            } catch (RuntimeException unavailable) {
+                // Keep RPM evidence even when the current channel is unavailable.
+                if (diagnostics == null || !diagnostics.isMatch()) throw unavailable;
+            }
+        }
         double fps = turret.flywheelSurfaceFeetPerSecond(rpm);
+        if (!detect(ms, robot.updateDTSeconds * 1000, enabled, target, rpm, fps, current,
+                turret.commandedDuty(), robot.kickerDuty(pollen))) return null;
+        Shot result = capture(robot, turret, trimDeg, up);
+        if (diagnostics != null && diagnostics.isMatch()) result.sampleMs = ms;
+        if (pollen) savePollenSpeeds(result, ms, turret.flywheelSurfaceFeetPerSecond(1));
+        beginTrace(result, ms);
+        return result;
+    }
+
+    boolean detect(long ms, double loopMs, boolean enabled, double target, double rpm, double fps,
+                   double current, double duty, double kickerDuty) {
+        amps = current;
+        boolean pollen = wheel == Shot.Wheel.POLLEN;
         if (pollen) observePollen(ms, enabled, target, rpm, fps, amps);
         else observe(ms, fps, amps);
         boolean hit = detector.sample(ms, enabled, target, rpm, amps);
         if (diagnostics != null)
-            diagnostics.detectorSample(ms, robot.updateDTSeconds * 1000, wheel, enabled, target, rpm,
-                    amps, turret.commandedDuty(), robot.kickerDuty(pollen), detector, hit);
-        if (!hit) {
-            if (detector.preDipMs() == ms) steadyDuty = turret.commandedDuty();
-            return null;
-        }
-        Shot result = capture(robot, turret, trimDeg, up);
-        if (pollen) {
-            savePollenSpeeds(result, ms, turret.flywheelSurfaceFeetPerSecond(1));
-        }
-        beginTrace(result, ms);
-        return result;
+            diagnostics.detectorSample(ms, loopMs, wheel, enabled, target, rpm,
+                    amps, duty, kickerDuty, detector, hit);
+        if (!hit && detector.preDipMs() == ms) steadyDuty = duty;
+        return hit;
     }
 
     // Keep overlap between successive shots. Gaps are not interpolated.
@@ -126,10 +139,18 @@ public final class ShotRecorder {
     }
 
     public void finishTraces(ShotLog log, boolean stopping) throws IOException {
+        finishTraces(log::finishTrace, stopping);
+    }
+
+    interface TraceSink {
+        void save(String id, double[][] speed, double[][] current) throws IOException;
+    }
+
+    void finishTraces(TraceSink sink, boolean stopping) throws IOException {
         long ms = System.nanoTime()/1_000_000;
         while (!events.isEmpty() && (stopping || ms-events.peek()>=700)) {
             long event=events.remove();
-            log.finishTrace(pending.remove().id, window(event, 1), window(event, 2));
+            sink.save(pending.remove().id, window(event, 1), window(event, 2));
         }
     }
 
@@ -153,13 +174,15 @@ public final class ShotRecorder {
         s.commandedDeg = turret.getHeadingTargetDegrees();
         s.upConfirmed = up;
         if (robot.hasFieldPose()) {
+            s.xIn = robot.getPos().getX(DistanceUnit.INCH);
+            s.yIn = robot.getPos().getY(DistanceUnit.INCH);
+            s.headingDeg = robot.getHeadingDeg();
+        }
+        if (robot.hasFieldPose() && (robot.currentAim() || diagnostics == null || !diagnostics.isMatch())) {
             HiveAim aim = robot.hiveAim();
             s.cell = aim.side();
             s.cellXIn = "Audience".equals(s.cell) ? HiveAim.CELL_X_IN : -HiveAim.CELL_X_IN;
             s.cellYIn = robot.alliance == Robot.Alliance.RED ? -HiveAim.CELL_Y_IN : HiveAim.CELL_Y_IN;
-            s.xIn = robot.getPos().getX(DistanceUnit.INCH);
-            s.yIn = robot.getPos().getY(DistanceUnit.INCH);
-            s.headingDeg = robot.getHeadingDeg();
             s.rangeIn = finite(aim.rangeIn(pollen));
             s.requiredDeg = finite(pollen ? aim.pollenDegrees() : aim.nectarDegrees());
             if (s.requiredDeg != null)

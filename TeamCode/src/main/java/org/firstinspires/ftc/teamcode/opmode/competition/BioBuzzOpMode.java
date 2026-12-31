@@ -16,23 +16,28 @@ public abstract class BioBuzzOpMode extends OpMode {
 
     @Override public final void init() {
         robot = new Robot(hardwareMap, telemetry, alliance);
-        // This match trial uses manual speed even where Shot Lab has a supported band.
-        robot.adjustShooterSpeed(0);
+        robot.telemetry.setShowObstacles(!(this instanceof BioBuzzTeleOp));
+        robot.enableShotRecording(getClass().getSimpleName());
     }
 
     @Override public final void init_loop() {
         robot.updateSensors();
+        if (this instanceof BioBuzzTeleOp) {
+            robot.telemetry.addData("START", "Both flywheels spin if theory targets valid | Hold RB 1s to toggle");
+            recoveryControls(true);
+        }
         initializeFieldPose();
-        recoveryControls(true);
         robot.updateTelemetry("INIT");
     }
 
     @Override public final void loop() {
         robot.updateSensors();
         updateCommands();
-        robot.updateControls();
+        if (outputsEnabled()) robot.updateControls();
         robot.updateTelemetry(getClass().getSimpleName());
     }
+
+    protected boolean outputsEnabled() { return true; }
 
     protected abstract void updateCommands();
 

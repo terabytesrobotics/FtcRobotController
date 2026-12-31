@@ -1,10 +1,14 @@
 package org.firstinspires.ftc.teamcode.training;
 
 import org.firstinspires.ftc.teamcode.Robot;
+import org.firstinspires.ftc.teamcode.CellGate;
+import org.firstinspires.ftc.teamcode.ShotTheory;
 import org.firstinspires.ftc.teamcode.WallStart;
 import org.firstinspires.ftc.teamcode.drive.DriveSignal;
 import org.firstinspires.ftc.teamcode.drive.WheelPowers;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 
 import java.io.BufferedWriter;
 import java.io.File;
@@ -25,6 +29,28 @@ public final class FlightRecorder {
             + "amps,duty,kickerDuty,armedBefore,baselineRpm,baselineAmps,baselineAgeMs,"
             + "dropPctTarget,riseAmps,dipSeen,riseSeen,decision,hit,dropped";
     private final boolean detectorLog;
+    private final String matchMode, runId;
+    private static final String MATCH_COLUMNS = ",opMode,runId,alliance,pinpoint,xIn,yIn,headingDeg,volts,"
+            + "collectorDuty,forward,left,ccw,frontLeft,frontRight,backLeft,backRight,"
+            + "videoMs,rangeIn,turretCommandDeg,nectarKickerDuty,intakeVideoMs,intakeReadMs,"
+            + "collectorTicksPerSec,collectorAmps,nectarKickerTicksPerSec,nectarKickerAmps"
+            + ",controlState,feedGate,speedMode,theoryBlock,trimFps,inTravel,cellGate,cellUp,pipeline,"
+            + "cameraAgeMs,visibleTags,matchingTags,stableFrames,tagMinZIn,tagMaxZIn,tagForwardIn,tagAbsRightIn";
+    private String controlState = "", feedGate = "";
+    private CellGate cell;
+    private ShotTheory pollenModel, nectarModel;
+    private long videoStartMs;
+    private double pollenRange, nectarRange;
+    private Double pollenYaw, nectarYaw;
+    private final String baseName;
+    private String matchAlliance, matchSensor;
+    private Pose2D matchPose;
+    private double matchVolts;
+    private DriveSignal matchDrive;
+    private WheelPowers matchPowers;
+    private double matchCollector;
+    private double nectarKickerDuty, intakeReadMs, collectorTicks, collectorAmps, nectarTicks, nectarAmps;
+    private long intakeVideoMs;
     private final long origin = System.nanoTime();
     private final Row[] ring = new Row[CAPACITY];
     private final Thread writer;
@@ -44,7 +70,14 @@ public final class FlightRecorder {
     }
 
     private FlightRecorder(File directory, boolean detectorLog) {
+        this(directory, detectorLog, null, null, null);
+    }
+
+    FlightRecorder(File directory, boolean detectorLog, String mode, String run, String baseName) {
         this.detectorLog = detectorLog;
+        this.baseName = baseName;
+        matchMode = mode;
+        runId = run;
         for (int i = 0; i < ring.length; i++) ring[i] = new Row();
         writer = new Thread(() -> write(directory), "ShotLab-CSV");
         writer.setDaemon(true);
@@ -52,11 +85,55 @@ public final class FlightRecorder {
         writer.start();
     }
 
+    boolean isMatch() { return matchMode != null; }
+
+    void gates(String state, String feed, CellGate gate) {
+        controlState = state;
+        feedGate = feed;
+        cell = gate;
+    }
+
+    void models(ShotTheory pollen, ShotTheory nectar) {
+        pollenModel = pollen;
+        nectarModel = nectar;
+    }
+
     public String status() {
         return dropped == 0 ? status : status + " | dropped " + dropped;
     }
 
     public void close() { closing = true; }
+
+    // Producer thread only. The file writer sees copied values, never robot hardware.
+    void matchContext(String alliance, String sensor, Pose2D pose, double volts,
+                      DriveSignal drive, WheelPowers powers, double collectorDuty, long startMs) {
+        videoStartMs = startMs;
+        matchAlliance = alliance;
+        matchSensor = sensor;
+        matchPose = pose;
+        matchVolts = volts;
+        matchDrive = drive;
+        matchPowers = powers;
+        matchCollector = collectorDuty;
+    }
+
+    void aim(double pollenIn, double nectarIn, Double pollenDeg, Double nectarDeg) {
+        pollenRange = pollenIn;
+        nectarRange = nectarIn;
+        pollenYaw = pollenDeg;
+        nectarYaw = nectarDeg;
+    }
+
+    void intake(double duty, long videoMs, double readMs, double centerSpeed, double centerCurrent,
+                double kickerSpeed, double kickerCurrent) {
+        nectarKickerDuty = duty;
+        intakeVideoMs = videoMs;
+        intakeReadMs = readMs;
+        collectorTicks = centerSpeed;
+        collectorAmps = centerCurrent;
+        nectarTicks = kickerSpeed;
+        nectarAmps = kickerCurrent;
+    }
 
     // Only the writer touches storage, even on STOP. No queue lock, CSV formatting or I/O on offer.
     Row reserve(long now, String phase, String reason, String sensor) {
@@ -112,6 +189,49 @@ public final class FlightRecorder {
         row.reason = detector.decision;
         row.hit = hit;
         row.urgent = hit;
+        if (matchMode != null) {
+            row.videoMs = ms - videoStartMs;
+            boolean pollen = wheel == Shot.Wheel.POLLEN;
+            row.controlState = controlState;
+            row.feedGate = feedGate;
+            ShotTheory model = pollen ? pollenModel : nectarModel;
+            row.speedMode = model == null ? "" : model.mode().name();
+            row.theoryBlock = model == null || model.blockedReason() == null ? "" : model.blockedReason();
+            row.trimFps = model == null ? Double.NaN : model.offsetFps();
+            row.inTravel = model != null && model.inTravel();
+            row.cellStatus = cell == null ? null : cell.status();
+            if (cell != null) {
+                row.cellUp = cell.open();
+                row.pipeline = cell.pipeline();
+                row.cameraAge = cell.ageMs();
+                row.visible = cell.seen();
+                row.matching = cell.count();
+                row.frames = cell.frames();
+                row.minZ = cell.minHeightIn();
+                row.maxZ = cell.maxHeightIn();
+                row.tagForward = cell.forwardIn();
+                row.tagRight = cell.lateralIn();
+            }
+            row.range = matchPose == null ? Double.NaN : pollen ? pollenRange : nectarRange;
+            Double angle = pollen ? pollenYaw : nectarYaw;
+            row.yaw = angle == null ? Double.NaN : angle;
+            row.alliance = matchAlliance;
+            row.sensor = matchSensor;
+            row.x = matchPose == null ? Double.NaN : matchPose.getX(DistanceUnit.INCH);
+            row.y = matchPose == null ? Double.NaN : matchPose.getY(DistanceUnit.INCH);
+            row.heading = matchPose == null ? Double.NaN : matchPose.getHeading(AngleUnit.DEGREES);
+            row.volts = matchVolts;
+            row.collectorDuty = matchCollector;
+            row.nectarKickerDuty = nectarKickerDuty;
+            row.intakeVideoMs = intakeVideoMs;
+            row.intakeReadMs = intakeReadMs;
+            row.collectorTicks = collectorTicks;
+            row.collectorAmps = collectorAmps;
+            row.nectarTicks = nectarTicks;
+            row.nectarAmps = nectarAmps;
+            row.drive = matchDrive;
+            row.powers = matchPowers;
+        }
         published++;
     }
 
@@ -173,12 +293,16 @@ public final class FlightRecorder {
 
     private void write(File directory) {
         try {
-            if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("Cannot create log directory");
-            String prefix = detectorLog ? "detector-" : "auto-";
-            File file = File.createTempFile(prefix + System.currentTimeMillis() + "-", ".csv", directory);
+            if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory())
+                throw new IOException("Cannot create log directory");
+            String prefix = matchMode != null ? matchMode + "-" : detectorLog ? "detector-" : "auto-";
+            File file = baseName == null ? File.createTempFile(prefix + System.currentTimeMillis() + "-", ".csv", directory)
+                    : new File(directory, baseName + ".csv");
+            if (baseName != null && !file.createNewFile()) throw new IOException("CSV already exists");
             try (FileOutputStream stream = new FileOutputStream(file);
                  BufferedWriter out = new BufferedWriter(new OutputStreamWriter(stream, StandardCharsets.UTF_8))) {
                 out.write(detectorLog ? DETECTOR_HEADER : HEADER);
+                if (matchMode != null) out.write(MATCH_COLUMNS);
                 out.write('\n');
                 out.flush();
                 stream.getFD().sync();
@@ -192,6 +316,7 @@ public final class FlightRecorder {
                     while (consumed < end) {
                         Row row = ring[consumed % CAPACITY];
                         out.write(detectorLog ? row.detectorCsv() : row.csv());
+                        if (matchMode != null) out.write(row.matchCsv(matchMode, runId));
                         out.write('\n');
                         urgent |= row.urgent;
                         consumed++;
@@ -228,8 +353,17 @@ public final class FlightRecorder {
         DriveSignal drive;
         WheelPowers powers;
         long sampleMs, baselineAgeMs;
-        double targetRpm, rpm, amps, duty, kickerDuty, baselineRpm, baselineAmps;
+        long videoMs;
+        long intakeVideoMs;
+        double nectarKickerDuty, intakeReadMs, collectorTicks, collectorAmps, nectarTicks, nectarAmps;
+        double range, yaw;
+        double targetRpm, rpm, amps, duty, kickerDuty, baselineRpm, baselineAmps, collectorDuty;
         boolean enabled, armedBefore, dipSeen, riseSeen, hit;
+        String controlState, feedGate, speedMode, theoryBlock, cellStatus;
+        boolean inTravel, cellUp;
+        int pipeline, visible, matching, frames;
+        long cameraAge;
+        double trimFps, minZ, maxZ, tagForward, tagRight;
 
         String detectorCsv() {
             double drop = targetRpm > 0 ? 100 * (baselineRpm - rpm) / targetRpm : Double.NaN;
@@ -242,6 +376,22 @@ public final class FlightRecorder {
 
         private static String quote(String s) {
             return "\"" + s.replace("\"", "\"\"").replace('\n',' ').replace('\r',' ') + "\"";
+        }
+
+        String matchCsv(String mode, String run) {
+            return "," + mode + "," + run + "," + alliance + "," + quote(sensor)
+                    + "," + x + "," + y + "," + heading + "," + volts + "," + collectorDuty
+                    + "," + drive.getForward() + "," + drive.getLeft() + "," + drive.getCounterclockwise()
+                    + "," + powers.getFrontLeft() + "," + powers.getFrontRight()
+                    + "," + powers.getBackLeft() + "," + powers.getBackRight()
+                    + "," + videoMs + "," + range + "," + yaw
+                    + "," + nectarKickerDuty + "," + intakeVideoMs + "," + intakeReadMs
+                    + "," + collectorTicks + "," + collectorAmps + "," + nectarTicks + "," + nectarAmps
+                    + "," + quote(controlState) + "," + quote(feedGate) + "," + speedMode + "," + quote(theoryBlock)
+                    + "," + trimFps + "," + inTravel
+                    + (cellStatus == null ? ",n/a,n/a,-1,-1,-1,-1,-1,NaN,NaN,NaN,NaN"
+                    : "," + quote(cellStatus) + "," + cellUp + "," + pipeline + "," + cameraAge + "," + visible
+                    + "," + matching + "," + frames + "," + minZ + "," + maxZ + "," + tagForward + "," + tagRight);
         }
 
         String csv() {

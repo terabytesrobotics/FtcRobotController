@@ -17,7 +17,7 @@ public final class HiveAimCheck {
         double fieldAngle = Math.toDegrees(Math.atan2(cellY - pivotY, Math.copySign(20, x) - pivotX));
         double expected = AngleUnit.normalizeDegrees(fieldAngle - heading);
         assert Math.abs(expected - bearing) < 1e-6;
-        double command = Math.max(-60, Math.min(60, expected));
+        double command = Math.max(-75, Math.min(75, expected));
         assert Math.abs(Turret.limitedHeading(bearing) - command) < 1e-6;
         assert Math.abs(Turret.servoPositionForHeading(bearing) - (0.5 - command / (350 * 1.16))) < 1e-6;
     }
@@ -28,8 +28,11 @@ public final class HiveAimCheck {
         assert Turret.servoPositionForHeading(-45) > Turret.servoPositionForHeading(-30);
         assert Turret.servoPositionForHeading(60) < Turret.servoPositionForHeading(45);
         assert Turret.servoPositionForHeading(-60) > Turret.servoPositionForHeading(-45);
-        assert Turret.servoPositionForHeading(90) == Turret.servoPositionForHeading(60);
-        assert Turret.servoPositionForHeading(-90) == Turret.servoPositionForHeading(-60);
+        assert Turret.servoPositionForHeading(75) < Turret.servoPositionForHeading(60);
+        assert Turret.servoPositionForHeading(-75) > Turret.servoPositionForHeading(-60);
+        assert Turret.servoPositionForHeading(90) == Turret.servoPositionForHeading(75);
+        assert Turret.servoPositionForHeading(-90) == Turret.servoPositionForHeading(-75);
+        assert Turret.limitedHeading(75.01) == 75 && Turret.limitedHeading(-75.01) == -75;
         HiveAim aim = new HiveAim();
         for (Robot.Alliance alliance : Robot.Alliance.values()) {
             double cellY = alliance == Robot.Alliance.RED ? -12 : 12;

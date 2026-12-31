@@ -351,7 +351,7 @@ that every point at a given range is equally good.
 | LT | Proportional center collector |
 | A | Toggle manual (default) / Follow: supported band, provisional training seed, then manual fallback. Resets speed offset. |
 | D-pad up/down | Manual or no usable prediction: +/−25 gearbox RPM on either wheel (~0.41 ft/s). With a learned speed: +/−0.5 ft/s offset, limited to ±5. |
-| D-pad left/right | +1° CCW / −1° trim (±15° trim, ±60° total commanded heading). |
+| D-pad left/right | +1° CCW / −1° trim (±15° trim, ±75° total commanded heading). |
 | B | Zero speed offset and aim trim |
 | LB | Hold for center collector 65%, pollen kicker 70%, nectar kicker 30%, even when flywheels are off. Does not start flywheels. Release to return to LT/RT control. Release LB after START or REVIEW before using it. |
 | Right stick click (R3) | Enter/leave REVIEW: stop drive, collector, spin and feed. Release triggers and center sticks before resuming. |
@@ -489,7 +489,7 @@ command is context, not proof a piece passed through.
   provisional, not validated operating limits.
 - **Competition rehearsal:** RED/BLUE AUTO and TELEOP currently bypass the
   shot journal. Stationary Autos don't aim or fire. TeleOp aims automatically
-  but uses the [manual wheel target](COMPETITION.md) from 37.5 to 52.5 ft/s.
+  but uses the [manual wheel target](COMPETITION.md) from 38 to 50 ft/s.
   RPM → duty calibration and closed-loop feedback remain active.
   This does not detect CELL tilt: verify UP before feeding.
 

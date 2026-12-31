@@ -19,6 +19,7 @@ import java.util.List;
 
 public class DashboardTelemetryWrapper extends MultipleTelemetry {
     private TelemetryPacket packet = new TelemetryPacket();
+    private boolean showObstacles = true;
     private static final double ROBOT_RADIUS_INCHES = 9.0;
     private static final String FIELD_IMAGE = "biobuzz-field.png";
 
@@ -43,18 +44,24 @@ public class DashboardTelemetryWrapper extends MultipleTelemetry {
         addData(label + "Flywheel surface estimate (ft/s)", turret.flywheelSurfaceFeetPerSecond(currentRpm));
     }
 
+    public void setShowObstacles(boolean show) {
+        showObstacles = show;
+    }
+
+    private Canvas fieldVectors() {
+        // Dashboard vectors default to +X up, +Y left. BIOBUZZ has +X down, +Y right.
+        return packet.fieldOverlay().setRotation(Math.PI);
+    }
+
     private Canvas fieldBackground() {
         Canvas field = packet.fieldOverlay();
         field.drawImage(FIELD_IMAGE, 0.0, 0.0, 144.0, 144.0);
-        return field;
+        return fieldVectors();
     }
 
     // Auto Collect: no path search or obstacle sampling. Both poses are in F.
     public void drawLocalization(Pose2D live, Pose2D waypoint, String phase, String status, DriveSignal drive) {
         Canvas field = fieldBackground();
-        // Dashboard 0.6.0 vectors default to +X up, +Y left. The page image has
-        // audience at bottom and blue at right. Rotate the view, not the readings.
-        field.setRotation(Math.PI);
         packet.put("Auto Collect", phase);
         packet.put("Pinpoint / Status", status);
         packet.put("Drive / Forward", drive.getForward());
@@ -82,10 +89,11 @@ public class DashboardTelemetryWrapper extends MultipleTelemetry {
 
     public void draw(double currentX, double currentY, double currentHeading, double cellSize) {
         Canvas field = fieldBackground();
-        drawObstacles(cellSize);
+        if (showObstacles) drawObstacles(cellSize);
 
         drawPose(field, currentX / Constants.IN_TO_MM, currentY / Constants.IN_TO_MM,
                 currentHeading, ROBOT_RADIUS_INCHES, "#2196F3");
+        field.setRotation(0);
     }
 
     private void drawPose(Canvas field, double x, double y,
@@ -99,8 +107,7 @@ public class DashboardTelemetryWrapper extends MultipleTelemetry {
     public void drawPath(List<Node> path) {
         if (path == null || path.size() < 2) return;
 
-        Canvas field = packet.fieldOverlay();
-
+        Canvas field = fieldVectors();
         field.setStroke("#FF9800");
 
         for (int i = 0; i < path.size() - 1; i++) {
@@ -114,6 +121,7 @@ public class DashboardTelemetryWrapper extends MultipleTelemetry {
                     b.y / Constants.IN_TO_MM
             );
         }
+        field.setRotation(0);
     }
 
     public void updateDashboard() {

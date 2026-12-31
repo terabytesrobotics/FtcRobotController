@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.subsystem;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
+import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 
 public class Collector {
 
@@ -17,4 +18,7 @@ public class Collector {
     public void setCenterPower(double power) {
         centerCollector.setPower(power);
     }
+
+    public double centerTicksPerSec() { return centerCollector.getVelocity(); }
+    public double centerAmps() { return centerCollector.getCurrent(CurrentUnit.AMPS); }
 }

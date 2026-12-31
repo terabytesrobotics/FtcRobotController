@@ -5,7 +5,7 @@ public final class ShotDetector {
     private static final long STABLE_MS = 100, WINDOW_MS = 100, MAX_GAP_MS = 150, REFRACTORY_MS = 250;
     private static final double STEADY_BAND = .04, POLLEN_DROP = .03, NECTAR_DROP = .06, CURRENT_RISE_A = 1.0;
     private final boolean pollen;
-    // Only manual pollen: recent [ms, RPM, A] before a possible below-target load.
+    // Opt-in pollen: recent [ms, RPM, A] before a possible below-target load.
     private final java.util.ArrayDeque<double[]> local;
     private long localDip = -1;
     private double localRpm, localAmps, peakAmps, minRpm;
