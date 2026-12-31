@@ -67,7 +67,7 @@ public class Robot {
     public final ShotTheory nectarTheory = new ShotTheory(false);
     private boolean currentAim;
     private String curveWarning;
-    private boolean feedRequested, nectarTransport;
+    private boolean feedRequested, nectarTransport, driverFeed;
     private MatchRecording recording;
     private HivePreview hivePreview;
     private DriveSignal recordedDrive = DriveSignal.ZERO;
@@ -345,7 +345,15 @@ public class Robot {
 
     // Nectar transport is independent of the Nectar flywheel.
     public void feedShooters(boolean requested, boolean transportNectar) {
+        driverFeed = false;
         feedRequested = requested;
+        nectarTransport = transportNectar;
+    }
+
+    // Match RT runs both kickers independently of flywheel enable or target speed.
+    public void driverKickers(boolean both, boolean transportNectar) {
+        feedRequested = false;
+        driverFeed = both;
         nectarTransport = transportNectar;
     }
 
@@ -365,7 +373,7 @@ public class Robot {
     public void updateControls() {
         controlsStarted = true;
         matchPose.checkpoint(livePose, System.currentTimeMillis(), false);
-        updateMechanisms();
+        updateMechanisms(driverFeed);
         recordShots();
     }
 
@@ -374,7 +382,7 @@ public class Robot {
         updateMechanisms(false);
     }
 
-    // Manual Shot Lab can transport pieces even with both flywheels off.
+    // Match RT and manual Shot Lab can transport pieces even with both flywheels off.
     public void updateMechanisms(boolean runBothKickers) {
         pollenTurret.updateControls(updateDTSeconds);
         nectarTurret.updateControls(updateDTSeconds);
@@ -391,7 +399,7 @@ public class Robot {
         drive.stop();
         pollenTurret.stop();
         nectarTurret.stop();
-        feedRequested = nectarTransport = false;
+        driverFeed = feedRequested = nectarTransport = false;
         collectorDuty = pollenKickerDuty = nectarKickerDuty = 0;
         sorter.setPollenKickerPower(0);
         sorter.setNectarKickerPower(0);

@@ -7,11 +7,18 @@ import org.firstinspires.ftc.teamcode.ShotTheory;
 /** Shared driver controls for Theoretical Shooter and both match TeleOps. */
 public final class ShooterControls {
     private static final long HOLD_NS = 1_000_000_000L;
+    private final boolean directFeed;
     private boolean requested, spinning, collecting, feeding;
     private boolean bumperReady, collectorReady, feedReady;
     private long pressedAt;
     private boolean holding;
     private boolean trimPollen = true;
+
+    public ShooterControls() { this(false); }
+
+    private ShooterControls(boolean directFeed) { this.directFeed = directFeed; }
+
+    public static ShooterControls forMatch() { return new ShooterControls(true); }
 
     public void start(Gamepad pad) {
         start();
@@ -52,7 +59,7 @@ public final class ShooterControls {
 
     private void reportWheel(Robot robot, String label, ShotTheory model) {
         robot.telemetry.addData(label + "Speed mode", model.mode().name());
-        robot.telemetry.addData(label + "Theory", model.mode() == ShotTheory.Mode.IDLE ? "Center strip - RT blocked"
+        robot.telemetry.addData(label + "Theory", model.mode() == ShotTheory.Mode.IDLE ? "Center strip - idle speed"
                 : model.blockedReason() != null ? model.blockedReason()
                 : !model.inTravel() ? "Turn chassis toward CELL" : "Verify CELL up and wheel speed");
         robot.telemetry.addData(label + "Ideal ball exit (ft/s)", value(model.ballFps()));
@@ -62,26 +69,31 @@ public final class ShooterControls {
 
     private static Object value(double speed) { return Double.isFinite(speed) ? speed : "Unavailable"; }
 
-    // Turret travel is advisory in TeleOp. Keep idle and fallback speeds spin-only.
+    // Only the calibration mode requires two theory targets to feed.
     static boolean canFeed(ShotTheory pollen, ShotTheory nectar) {
         return pollen.mode() == ShotTheory.Mode.THEORY && nectar.mode() == ShotTheory.Mode.THEORY;
     }
 
     public void update(Robot robot, Gamepad pad) {
         boolean valid = robot.pollenTurret.targetRPM() > 0 && robot.nectarTurret.targetRPM() > 0;
-        boolean canFeed = canFeed(robot.pollenTheory, robot.nectarTheory);
+        boolean canFeed = directFeed || canFeed(robot.pollenTheory, robot.nectarTheory);
         sample(pad.right_bumper, pad.left_trigger, pad.right_trigger,
                 System.nanoTime(), valid, canFeed);
         robot.setShootersEnabled(spinning);
         robot.collect(collecting ? Robot.COLLECTOR_DUTY : 0);
-        robot.feedShooters(feeding, collecting);
+        if (directFeed) robot.driverKickers(feeding, collecting);
+        else robot.feedShooters(feeding, collecting);
         String state = !requested ? "DRIVER OFF" : !spinning ? "PAUSED - auto resume" : "ON";
         robot.telemetry.addData("Flywheels", state + " | Hold RB 1s to toggle");
-        robot.recordGates(state, !valid ? "No valid speed" : !canFeed ? "Check speed mode"
-                : !requested ? "Driver off" : !feedReady ? "Release RT" : feeding ? "Feeding" : "Ready", null);
+        String feedState = feeding ? "Feeding" : "Ready";
+        if (!directFeed && !feedReady)
+            feedState = !valid ? "No valid speed" : !canFeed ? "Check speed mode"
+                    : !requested ? "Driver off" : "Release RT";
+        robot.recordGates(state, feedState, null);
         robot.telemetry.addData("Collector", (collecting ? "ON 65%" : "OFF") + " | LT toggle");
         robot.telemetry.addData("Kickers", feeding ? "Both on (RT)" : collecting ? "Nectar transport (LT)" : "Off");
-        robot.telemetry.addData("RT feed", !spinning || !canFeed ? "Blocked"
+        robot.telemetry.addData("RT feed", directFeed ? (feeding ? "Running both" : "Hold for both")
+                : !spinning || !canFeed ? "Blocked"
                 : feedReady ? "Hold for both" : "Release RT first");
     }
 
@@ -103,7 +115,8 @@ public final class ShooterControls {
             collecting = !collecting;
             collectorReady = false;
         }
-        if (!spinning || !canFeed) feedReady = false;
+        if (directFeed) feedReady = true;
+        else if (!spinning || !canFeed) feedReady = false;
         else if (rt < .05) feedReady = true;
         feeding = feedReady && rt > .05;
     }

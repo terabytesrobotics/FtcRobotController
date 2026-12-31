@@ -10,6 +10,29 @@ import org.firstinspires.ftc.teamcode.subsystem.Sorter;
 
 public final class ShooterControlsCheck {
     public static void main(String[] args) throws ReflectiveOperationException {
+        ShooterControls match = ShooterControls.forMatch();
+        match.start();
+        // Hold from START, cross IDLE/FALLBACK, lose pose, recover, then toggle RB off.
+        match.sample(false, 0, 1, 0, true, true);
+        assert match.feeding() && match.spinning() && !match.collecting();
+        match.sample(false, 0, 1, 1, true, false);
+        assert match.feeding() && match.spinning();
+        match.sample(false, 0, 1, 2, false, false);
+        assert match.feeding() && !match.spinning();
+        match.sample(true, 0, 1, 3, true, true);
+        assert match.feeding() && match.spinning();
+        match.sample(true, 0, 1, 1_000_000_003L, true, true);
+        assert match.feeding() && !match.spinning();
+        match.sample(false, 1, 1, 1_000_000_004L, true, true);
+        assert match.feeding() && match.collecting();
+        match.sample(false, 0, 0, 1_000_000_005L, false, false);
+        assert !match.feeding() && match.transportingNectar();
+        match.sample(false, 1, 1, 1_000_000_006L, false, false);
+        assert match.feeding() && !match.collecting();
+        match.sample(false, 0, 0, 1_000_000_007L, false, false);
+        assert !match.feeding() && !match.transportingNectar();
+        System.out.println("Match RT independent of speed, pose and RB; LT overlap and release passed");
+
         ShooterControls c = new ShooterControls();
         HiveAim aim = new HiveAim();
         java.lang.reflect.Method update = HiveAim.class.getDeclaredMethod("update", Pose2D.class, Robot.Alliance.class);

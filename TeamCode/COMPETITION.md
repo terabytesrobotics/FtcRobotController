@@ -166,12 +166,13 @@ unknown command. It does not start drive or flywheels.
   (50% initially; Dashboard Sorter → NECTAR_TRANSPORT_DUTY, 0–1).
   Release below 20% before toggling again. LT transport works even with flywheels
   toggled off. With flywheels on, collecting can launch Nectar without RT.
-- Hold RT to feed both while flywheels are enabled (Pollen 70%, Nectar 30%
+- In RED/BLUE TELEOP, hold RT to run both kickers (Pollen 70%, Nectar 30%
   when LT is off; Nectar stays at transport duty when collecting).
   Releasing RT stops Pollen; Nectar continues if collecting. LT off while holding
   RT leaves both kickers running until RT release. RT never starts the collector.
-  Release RT after START or re-enabling before feeding. Start with controls neutral.
-  RT requires both speed modes THEORY. Turret travel warnings are advisory:
+  Start with controls neutral: RT held at START feeds immediately, even if
+  flywheels are off, idling or missing a valid target. No release is needed
+  after a speed change. Turret travel warnings are advisory:
   check aim, actual wheel speed and CELL tilt yourself before feeding.
 - RED/BLUE TELEOP use the same provisional theory as Theoretical Shooter below,
   not a fixed 41 ft/s or learned Shot Lab speed. X selects Pollen (initial) or
@@ -242,8 +243,8 @@ dropped rows, storage errors and available space. Archive old runs regularly.
 
 ## Shared theory control and Calibration → Theoretical Shooter
 
-The calibration mode uses the same sticks, LT, RT, guarded RB and automatic aim,
-but no match checkpoint writes. **Calibration only:** in INIT, rear at RED B1
+The calibration mode uses the same sticks, LT, guarded RB and automatic aim,
+but keeps its RT speed checks and makes no match checkpoint writes. **Calibration only:** in INIT, rear at RED B1
 (below) or mirrored BLUE E6;
 tap D-pad left for RED or right for BLUE to seed once. To keep an established
 Pinpoint pose instead, hold both bumpers while choosing. Verify placement.
@@ -266,10 +267,11 @@ before trim. Target changes under 0.05 ft/s are held to avoid resetting regulati
 With the driver switch ON, both wheels idle at 25 ft/s for |field X| ≤ 20 in
 (independent of Y and turret range). Outside, each uses theory + trim. For a
 range outside 20–80 in use 41 ft/s + trim; clamp out-of-band commands to
-38–50 ft/s. IDLE and FALLBACK are spin targets only, not valid RT shots.
+38–50 ft/s. In RED/BLUE TELEOP these speed modes never inhibit RT.
 Missing pose or invalid theory parameters pause both wheels; they resume
 automatically on recovery unless the driver deliberately toggled OFF.
-RT ignores turret angle; release RT after a speed block to re-arm.
+RT ignores turret angle. Only Theoretical Shooter requires both flywheels
+enabled in THEORY mode and an RT release after a speed block to re-arm.
 LT always runs Nectar transport with the collector, including in idle, with
 invalid aim, and with flywheels off. This can launch Nectar without RT.
 Check actual wheel speed and aim before feeding.

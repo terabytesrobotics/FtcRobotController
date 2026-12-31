@@ -6,7 +6,7 @@ import org.firstinspires.ftc.teamcode.opmode.ShooterControls;
 import org.firstinspires.ftc.teamcode.subsystem.PollenBar;
 
 abstract class BioBuzzTeleOp extends BioBuzzOpMode {
-    private final ShooterControls shooters = new ShooterControls();
+    private final ShooterControls shooters = ShooterControls.forMatch();
     private PollenBar bar;
 
     BioBuzzTeleOp(Alliance alliance) {
